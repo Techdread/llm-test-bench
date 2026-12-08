@@ -1,0 +1,57 @@
+{
+  "id": "game-forge-v2",
+  "title": "Game Forge",
+  "summary": "One executor builds a game for each library prompt, each as its own append-only run (project files, trace, validation). A CLI agent builds in the run's project folder; a local model builds through Game Forge's tool loop. The batch is also a Game Forge batch record (Batches tab), tagged with the job. It pauses itself on a usage limit, when the agent bridge stops answering, or when several games in a row fail without writing a file: the job then ends as stopped with the reason, and resume carries on.",
+  "item": "one game build (run folder) per prompt",
+  "promptFields": [
+    "id",
+    "title",
+    "set",
+    "category",
+    "tags",
+    "era"
+  ],
+  "promptSets": [
+    "web",
+    "c",
+    "rust",
+    "python"
+  ],
+  "setMeans": "the prompt's target stack",
+  "viewUrl": "/game-forge-v2/",
+  "gpu": true,
+  "reattachAgentRuns": true,
+  "results": "Each game is a run under the data root's game-forge-v2/runs/; the batch record is game-forge-v2/batches/<batchId>/batch.json (apiJobId = the job id), shown in the app's Batches tab. Each item's result: runId, gameSlug, status (built, skipped), validation, telemetry, forgeBatchId.",
+  "options": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "maxTurns": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "default": 40,
+        "minimum": 1,
+        "description": "Turn budget per build (local models' tool loop; CLI agents get it as a budget). null: no limit."
+      },
+      "skipExisting": {
+        "type": "boolean",
+        "default": false,
+        "description": "Skip briefs this executor already built (passed or warned)."
+      },
+      "delayMs": {
+        "type": "integer",
+        "default": 0,
+        "minimum": 0,
+        "description": "Wait between builds."
+      },
+      "breakerFailures": {
+        "type": "integer",
+        "default": 3,
+        "minimum": 0,
+        "description": "End early when this many builds in a row fail without writing a file (0: never)."
+      }
+    }
+  }
+}

@@ -4,6 +4,8 @@ import { BatchReview, HtmlLive, HtmlLightbox } from './BatchReview.js';
 import { buildRuns, canMergeRuns, extractGenTitle } from '../services/runs.js';
 import { RatingWidget } from './RatingWidget.js';
 import { promptSetLabel } from '../services/library.js';
+import { downloadGenerationsZip, describeHtmlZip } from './DownloadHtmlDialog.js';
+import { runZipName, runsZipName } from '../services/htmlDownload.js';
 
 // Core is the default, so it stays quiet; any other set is called out.
 function SetBadge({ promptSet }) {
@@ -41,6 +43,7 @@ export function RunsView({ generations, hasDirectory, onPickDirectory, onOpen, o
   const [singleId, setSingleId] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
   const [merging, setMerging] = useState(false);
+  const [zipping, setZipping] = useState('');   // progress text while a ZIP is packed
 
   const runs = useMemo(() => buildRuns(generations), [generations]);
   // Pages are not in the scan any more, so the run being looked at fetches its
@@ -198,6 +201,26 @@ export function RunsView({ generations, hasDirectory, onPickDirectory, onOpen, o
     }
   }, [compareRuns, mergeCompatible, merging, onMerge]);
 
+  // Runs as ZIPs of named .html files, one per generation.
+  const zipRuns = useCallback(async (list) => {
+    if (zipping || !list.length) return;
+    const ids = new Set(list.map(run => run.id));
+    const gens = (generations || []).filter(g => ids.has(g.metadata?.batch?.id));
+    setZipping('Choose where to save the ZIP…');
+    try {
+      const result = await downloadGenerationsZip({
+        generations: gens, loadHtml, zipName: runsZipName(list),
+        source: { batchRunIds: [...ids] },
+        onProgress: (n, total) => setZipping(`Reading page ${n} of ${total}…`),
+      });
+      if (result) addToast?.(describeHtmlZip(result), 'success');
+    } catch (error) {
+      addToast?.(`ZIP failed: ${error.message}`, 'error');
+    } finally {
+      setZipping('');
+    }
+  }, [zipping, generations, loadHtml, addToast]);
+
   // ── Rows for a single-run review (reuses BatchReview) ──
   const singleRows = useMemo(() => (singleRun?.items || []).map((it, i) => ({
     key: it.id || String(i),
@@ -244,6 +267,10 @@ export function RunsView({ generations, hasDirectory, onPickDirectory, onOpen, o
             <strong>${singleRun.model} <${SetBadge} promptSet=${singleRun.promptSet} /></strong>
             <span>${fmtWhen(singleRun.startedAt)} · ${singleRun.count} generation${singleRun.count === 1 ? '' : 's'}</span>
           </div>
+          <button class="btn btn-sm runs-zip-btn" onClick=${() => zipRuns([singleRun])} disabled=${!!zipping}
+            title=${`Every generation in this run as its own named .html file, in one ZIP (${runZipName(singleRun)})`}>
+            <i class=${`fa-solid ${zipping ? 'fa-spinner fa-spin' : 'fa-file-zipper'}`}></i> ${zipping || 'Download ZIP'}
+          </button>
         </div>
         <${BatchReview} rows=${singleRows} resetKey=${singleRun.id} onOpen=${onOpen} onRate=${onRate} />
       </div>
@@ -281,6 +308,11 @@ export function RunsView({ generations, hasDirectory, onPickDirectory, onOpen, o
             <button class="btn btn-sm" onClick=${() => setSelectedIds(new Set())} title="Clear selection">
               Clear (${selectedCount})
             </button>`}
+          <button class="btn btn-sm" onClick=${() => zipRuns(compareRuns)} disabled=${selectedCount < 1 || !!zipping}
+            title=${selectedCount < 1 ? 'Select runs to download them as a ZIP of .html files' : `Download the ${selectedCount} selected run${selectedCount === 1 ? '' : 's'} as one ZIP of named .html files`}>
+            <i class=${`fa-solid ${zipping ? 'fa-spinner fa-spin' : 'fa-file-zipper'}`}></i>
+            ${zipping || `ZIP${selectedCount ? ` (${selectedCount})` : ''}`}
+          </button>
           <button class="btn btn-sm" onClick=${refresh} title="Reload from disk" disabled=${refreshing}>
             <i class=${`fa-solid fa-rotate ${refreshing ? 'fa-spin' : ''}`}></i>
           </button>

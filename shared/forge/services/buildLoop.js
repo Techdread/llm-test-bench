@@ -119,6 +119,12 @@ export async function runBuild({
   // preview_app tool, `projectRunner` backs run_project for a native Forge,
   // and `completionEvidence` decides when a project is finished.
   previewInspector = null, projectRunner = null, completionEvidence = inspectProjectCompletion,
+  // `addonProvider(dir, paths)` backs add_addon (the Three.js Forges).
+  addonProvider = null,
+  // Focused changes (spec 351): `writeGuard({ path, next, previous })` may
+  // refuse a write outside the change's scope; `scopeRequester({ paths, reason })`
+  // backs request_scope and resolves with the user's answer.
+  writeGuard = null, scopeRequester = null,
   completion = modelCompletion,
   // Limit-aware continuation (spec 343). All three are off unless supplied, so
   // existing callers are unchanged.
@@ -301,6 +307,9 @@ export async function runBuild({
           budget,
           previewInspector,
           projectRunner,
+          addonProvider,
+          writeGuard,
+          scopeRequester,
           rejectWriteOverwrite: true,
           allowedCapabilities,
           capabilityPolicies,

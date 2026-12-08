@@ -21,6 +21,7 @@ export const FALLBACK_PROMPT_COLLECTIONS = Object.freeze([
   { id: 'pc-classics', title: 'PC Classics', order: 40 },
   { id: 'modern-indie', title: 'Modern Indie', order: 50 },
   { id: 'forge-originals', title: 'Forge Originals', order: 55 },
+  { id: 'c-games', title: 'C in the Browser', order: 57 },
   { id: 'quest-vr', title: 'Quest 3 Browser VR', order: 60 },
   { id: 'custom', title: 'Custom', order: 900 },
 ]);
@@ -114,7 +115,8 @@ export function normalizePromptTaxonomyRegistry(value = {}) {
 export async function loadPromptTaxonomyRegistry() {
   if (taxonomyCache) return taxonomyCache;
   try {
-    const response = await fetch('./data/categories.json');
+    // Module-relative, so the Batch API's headless page (/batch-api/host.html) finds it too.
+    const response = await fetch(new URL('../data/categories.json', import.meta.url));
     if (!response.ok) throw new Error(`taxonomy load failed (${response.status})`);
     taxonomyCache = normalizePromptTaxonomyRegistry(await response.json());
   } catch {

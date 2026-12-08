@@ -44,6 +44,12 @@ export const restoreRevision = async (id, keys) => (await call(`items/${encodeUR
 export const backupManifest = () => call('backup');
 export const objectUrl = (key) => `${BASE}object/${key}`;
 
+// HoloDeck presentation (spec 356): append-only revisions.
+export const getPresentation = () => call('presentation');
+export const getPresentationRevision = (rev) => call(`presentation/${Number(rev)}`);
+export const savePresentation = (body) => call('presentation', { method: 'POST', json: body });
+export const restorePresentation = (rev) => call('presentation', { method: 'POST', json: { restore: Number(rev) } });
+
 export async function publish(meta, { code, prompt, poster }) {
   const form = new FormData();
   form.append('meta', JSON.stringify(meta));

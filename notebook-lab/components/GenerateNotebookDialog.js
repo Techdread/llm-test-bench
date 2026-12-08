@@ -6,7 +6,7 @@ import { useDialogDismiss } from './useDialogDismiss.js';
 import { availableKindOptions, isWebEdition } from '../services/edition.js';
 
 const KIND_LABELS = {
-  md: 'Markdown', js: 'JavaScript', py: 'Python', c: 'C', rust: 'Rust', lua: 'Lua', sql: 'SQL',
+  md: 'Markdown', js: 'JavaScript', py: 'Python', c: 'C', cpp: 'C++', rust: 'Rust', lua: 'Lua', sql: 'SQL',
   java: 'Java', go: 'Go', scala: 'Scala', clojure: 'Clojure', html: 'HTML', ui: 'Controls', chart: 'Vega-Lite',
 };
 
@@ -20,6 +20,7 @@ const LANGUAGE_OPTIONS = [
   { value: 'js', label: 'JavaScript' },
   { value: 'html', label: 'HTML' },
   { value: 'c', label: 'C' },
+  { value: 'cpp', label: 'C++' },
   { value: 'rust', label: 'Rust' },
   { value: 'lua', label: 'Lua' },
   { value: 'sql', label: 'SQL' },
@@ -50,6 +51,7 @@ function visualLabel(value) {
 function statusIcon(stage) {
   if (stage === 'ready') return 'fa-circle-check';
   if (stage === 'error') return 'fa-triangle-exclamation';
+  if (stage === 'stopped') return 'fa-circle-stop';
   return 'fa-spinner fa-spin';
 }
 
@@ -60,6 +62,7 @@ export function GenerateNotebookDialog({
   draft,
   isAgent = false,
   agentRun,
+  modelRun,
   onGenerate,
   onApply,
   onDiscardDraft,
@@ -73,6 +76,8 @@ export function GenerateNotebookDialog({
   const [useWebSearch, setUseWebSearch] = useState(braveAvailable);
   const [languages, setLanguages] = useState([]);
   const [visualOutput, setVisualOutput] = useState('auto');
+  // Generation has no time limit, so Stop is shown for either backend.
+  const stopRun = agentRun?.running ? agentRun : modelRun?.running ? modelRun : null;
   useDialogDismiss(onClose, { disabled: busy });
 
   const generate = () => onGenerate({
@@ -250,9 +255,9 @@ export function GenerateNotebookDialog({
         <div class="modal-footer generate-notebook-footer">
           <span>${mode === 'append' ? `New cells will be added after the ${currentTitle || 'current notebook'}.` : 'A fresh notebook id will be allocated when you apply.'}</span>
           <div>
-            ${agentRun?.running ? html`
-              <button class="btn" onClick=${agentRun.cancel} disabled=${agentRun.cancelling}>
-                <i class="fa-solid fa-stop"></i> ${agentRun.cancelling ? 'Stopping…' : 'Stop'}
+            ${stopRun ? html`
+              <button class="btn" onClick=${stopRun.cancel} disabled=${stopRun.cancelling}>
+                <i class="fa-solid fa-stop"></i> ${stopRun.cancelling ? 'Stopping…' : 'Stop'}
               </button>
             ` : html`<button class="btn" onClick=${onClose} disabled=${busy}>Cancel</button>`}
             <button class="btn" onClick=${generate} disabled=${busy || !prompt.trim()}>

@@ -3,12 +3,14 @@
 
 import { applyParams, withUsageReporting, createRunStats } from './gen-params.js';
 import { localNetworkFetch } from './local-network.js';
+import { NO_TIME_LIMIT, limitMs, timeoutSignal } from './call-limits.js';
 
 export const PROVIDER_TYPE = 'lmstudio';
 
 const DEFAULT_TIMEOUT = 30000;
-const DEFAULT_STREAM_INACTIVITY_TIMEOUT = 600000; // 10 min inactivity timeout for streaming
-const DEFAULT_GENERATION_TIMEOUT = 600000; // 10 min absolute timeout for non-streaming generations (tool-calling, etc.)
+// No time limit on a generation unless the provider's settings set one (see call-limits.js).
+const DEFAULT_STREAM_INACTIVITY_TIMEOUT = NO_TIME_LIMIT;
+const DEFAULT_GENERATION_TIMEOUT = NO_TIME_LIMIT;
 
 /**
  * Resolve one watchdog duration: a per-call value wins over the provider
@@ -208,7 +210,7 @@ function enrichLmStudioError(errMsg) {
 
 async function chatCompletionNative({ provider, modelId, messages, signal }) {
   const baseUrl = normalizeBaseUrl(provider.baseUrl);
-  const timeout = provider.generationTimeoutMs || DEFAULT_GENERATION_TIMEOUT;
+  const timeout = limitMs(provider.generationTimeoutMs, DEFAULT_GENERATION_TIMEOUT);
   const body = nativeChatBodyFromMessages(modelId, messages, { stream: false });
 
   let res;
@@ -217,7 +219,7 @@ async function chatCompletionNative({ provider, modelId, messages, signal }) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-      signal: signal || AbortSignal.timeout(timeout),
+      signal: signal || timeoutSignal(timeout),
     });
   } catch (e) {
     if (e.name === 'AbortError' || e.name === 'TimeoutError') {
@@ -237,13 +239,14 @@ async function chatCompletionNative({ provider, modelId, messages, signal }) {
 
 async function streamChatCompletionNative({ provider, modelId, messages, onChunk, returnResponse = false, signal }) {
   const baseUrl = normalizeBaseUrl(provider.baseUrl);
-  const streamTimeout = provider.streamTimeoutMs || DEFAULT_STREAM_INACTIVITY_TIMEOUT;
+  const streamTimeout = limitMs(provider.streamTimeoutMs, DEFAULT_STREAM_INACTIVITY_TIMEOUT);
   const controller = new AbortController();
   let inactivityTimer = null;
   let externalAbortHandler = null;
 
   function resetInactivityTimer() {
     if (inactivityTimer) clearTimeout(inactivityTimer);
+    if (!streamTimeout) return;
     inactivityTimer = setTimeout(() => {
       controller.abort(new DOMException('LM Studio native stream inactivity timeout', 'TimeoutError'));
     }, streamTimeout);
@@ -507,8 +510,8 @@ export async function streamChat({ provider, modelId, systemPrompt, userPrompt, 
   // timeout. Reasoning models (Qwen3.6, etc.) can think for minutes before the
   // single response arrives, and the 30s DEFAULT_TIMEOUT would abort them — the
   // request looks like it "works" but the caller only ever sees a timeout error.
-  const timeout = provider.generationTimeoutMs || DEFAULT_GENERATION_TIMEOUT;
-  const streamTimeout = provider.streamTimeoutMs || DEFAULT_STREAM_INACTIVITY_TIMEOUT;
+  const timeout = limitMs(provider.generationTimeoutMs, DEFAULT_GENERATION_TIMEOUT);
+  const streamTimeout = limitMs(provider.streamTimeoutMs, DEFAULT_STREAM_INACTIVITY_TIMEOUT);
 
   const messages = [];
   if (systemPrompt) {
@@ -524,7 +527,7 @@ export async function streamChat({ provider, modelId, systemPrompt, userPrompt, 
 
   function resetInactivityTimer() {
     if (inactivityTimer) clearTimeout(inactivityTimer);
-    if (onChunk) {
+    if (onChunk && streamTimeout) {
       inactivityTimer = setTimeout(() => {
         controller.abort(new DOMException('LM Studio stream inactivity timeout', 'TimeoutError'));
       }, streamTimeout);
@@ -534,8 +537,8 @@ export async function streamChat({ provider, modelId, systemPrompt, userPrompt, 
   // Start the initial timer (covers time-to-first-token)
   if (onChunk) {
     resetInactivityTimer();
-  } else {
-    // Non-streaming: absolute timeout
+  } else if (timeout) {
+    // Non-streaming: absolute timeout, only when the settings set one
     inactivityTimer = setTimeout(() => {
       controller.abort(new DOMException('LM Studio request timeout', 'TimeoutError'));
     }, timeout);
@@ -672,7 +675,7 @@ export async function chatCompletion({ provider, modelId, messages, tools, toolC
   // Generations (especially tool-calling loops) can take minutes on local models,
   // so use a much longer absolute timeout than the 30s default used for
   // connection tests and model list fetches.
-  const timeout = provider.generationTimeoutMs || DEFAULT_GENERATION_TIMEOUT;
+  const timeout = limitMs(provider.generationTimeoutMs, DEFAULT_GENERATION_TIMEOUT);
 
   const body = { model: modelId, messages: adaptMessagesForLmStudioVision(messages), stream: false };
   if (tools && tools.length > 0) {
@@ -687,7 +690,7 @@ export async function chatCompletion({ provider, modelId, messages, tools, toolC
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeout),
+      signal: timeoutSignal(timeout),
     });
   } catch (e) {
     if (e.name === 'AbortError' || e.name === 'TimeoutError') {

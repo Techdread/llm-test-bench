@@ -265,6 +265,153 @@ export async function validateWebProject(projectHandle, options = {}) {
   };
 }
 
+/**
+ * A C game (runtime c-wasm): compile it exactly as the preview does, run it
+ * headless untouched and then with the input probe, and turn what happened
+ * into issues. The screenshot is the probed run's last frame.
+ */
+/** <forge_audio.h>: the sound files' problems and what went wrong while the game ran. */
+async function audioIssues(audio, tally) {
+  if (!audio || audio.error) return audio?.error ? [issue('warning', 'audio_check_failed', `The sound check did not run: ${audio.error}`)] : [];
+  const { audioRunProblems } = await import('../../shared/forge/services/cgame/audio/check.js');
+  return [...audio.problems, ...audioRunProblems(audio, tally)]
+    .map(p => issue(p.severity, p.code, `${p.path ? `${p.path}${p.line ? `:${p.line}` : ''}: ` : ''}${p.message}`, { path: p.path || undefined, line: p.line || undefined }));
+}
+
+export async function validateCGameProject(projectHandle) {
+  const { checkCGameProject, frameToPng } = await import('../../shared/forge/services/cgame/client.js');
+  const records = await fileRecords(projectHandle);
+  const report = await checkCGameProject(projectHandle);
+  const { compile, idle, probed, input } = report;
+  const issues = [];
+  const paths = [...records.keys()];
+  if (paths.some(path => /(?:^|\/)gf\.h$/i.test(path))) {
+    issues.push(issue('warning', 'c_own_gf_header', 'The project ships its own gf.h; the runtime supplies <gf.h>, and a stale copy can disagree with it.'));
+  }
+  if (!compile.ok) {
+    const errors = (compile.diagnostics || []).filter(d => d.severity === 'error');
+    if (errors.length) {
+      for (const d of errors.slice(0, 20)) {
+        issues.push(issue('error', 'c_compile_error', `${d.path ? `${d.path}:${d.line}: ` : ''}${d.message}${d.hint ? ` — ${d.hint}` : ''}`, { path: d.path || undefined, line: d.line || undefined }));
+      }
+    } else {
+      issues.push(issue('error', 'c_compile_failed', compile.log || 'The C sources did not compile.'));
+    }
+  } else {
+    for (const d of (compile.diagnostics || []).filter(x => x.severity === 'warning').slice(0, 10)) {
+      issues.push(issue('warning', 'c_compile_warning', `${d.path}:${d.line}: ${d.message}`, { path: d.path, line: d.line }));
+    }
+    for (const [label, run] of [['without input', idle], ['with input', probed]]) {
+      if (!run) continue;
+      if (run.error) issues.push(issue('error', run.timedOut ? 'c_runtime_hang' : 'c_runtime_failed', run.error));
+      else if (run.trap) issues.push(issue('error', 'c_runtime_crash', `Crashed ${label} after ${run.frames} frame(s): ${run.trap}`));
+    }
+    // Once either run hung or crashed, its frames are not evidence about the
+    // game's look or input handling; the hang/crash issue above says it all.
+    const runsFailed = [idle, probed].some(r => r && (r.error || r.trap));
+    const run = probed || idle;
+    if (run && !runsFailed) {
+      if (!run.initialized) {
+        issues.push(run.stdoutBytes
+          ? issue('warning', 'c_text_mode', 'The program never called gf_init, so it runs as a console program; a Game Forge game should draw with <gf.h>.')
+          : issue('error', 'c_no_output', 'The program never called gf_init and printed nothing.'));
+      } else if (!run.frames) {
+        issues.push(issue('error', 'c_no_frames', 'gf_init was called but no frame was ever presented with gf_present.'));
+      } else {
+        if (run.exitCode !== null && run.frames < Math.min(30, run.framesRequested)) {
+          issues.push(issue(run.exitCode ? 'error' : 'warning', 'c_exited_early', `The game exited with code ${run.exitCode} after only ${run.frames} frame(s).`));
+        }
+        if (run.lastStats && run.lastStats.distinctColors <= 1) {
+          issues.push(issue('warning', 'c_blank_frame', 'The last frame is a single flat colour.'));
+        }
+        if (!idle?.changedFrames && !probed?.changedFrames) {
+          issues.push(issue('warning', 'c_static_screen', 'No frame differed from the one before it, with or without input.'));
+        }
+        if (input && !input.respondsToInput) {
+          issues.push(issue('warning', 'c_no_input_response', 'The screen was identical with and without input (Enter, Space, a click, arrows, WASD, Z/X).'));
+        }
+      }
+    }
+  }
+  if (report.project.manifestError) {
+    issues.push(issue('error', 'invalid_project_manifest', `forge-project.json is not valid JSON: ${report.project.manifestError}`));
+  }
+  issues.push(...await audioIssues(report.audio, probed?.audio));
+
+  let screenshot = null;
+  const frame = probed?.lastFrame || idle?.lastFrame;
+  if (frame) {
+    try { screenshot = await frameToPng(frame); } catch { screenshot = null; }
+  }
+  const summarizeRun = (run) => (run ? {
+    exitCode: run.exitCode, trap: run.trap, stopped: run.stopped, error: run.error || null,
+    frames: run.frames, framesRequested: run.framesRequested, changedFrames: run.changedFrames,
+    initialized: run.initialized, width: run.width, height: run.height, title: run.title,
+    lastStats: run.lastStats, texts: run.texts, soundCount: run.soundCount,
+    stdout: String(run.stdout || '').slice(-2000), stderr: String(run.stderr || '').slice(-2000),
+  } : null);
+  return {
+    schemaVersion: 1,
+    kind: 'c-wasm',
+    checkedAt: new Date().toISOString(),
+    status: statusFromIssues(issues),
+    structure: {
+      fileCount: records.size,
+      totalBytes: [...records.values()].reduce((sum, record) => sum + (record.size || 0), 0),
+      checkedReferences: compile.sources?.length || 0,
+    },
+    compile: {
+      ok: compile.ok, command: compile.command, compiler: compile.compiler, sources: compile.sources,
+      compileMs: compile.compileMs, wasmBytes: compile.wasmBytes, log: String(compile.log || '').slice(0, 8000),
+      diagnostics: (compile.diagnostics || []).slice(0, 50),
+    },
+    runtime: { idle: summarizeRun(idle), probed: summarizeRun(probed), input },
+    issues,
+    screenshot,
+  };
+}
+
+/**
+ * A C game linked with real libraries (runtime c-emscripten): compile it with
+ * the Hub's build service exactly as the preview does, boot it in a hidden
+ * page, poke it with input, and turn what happened into issues.
+ */
+export async function validateEmGameProject(projectHandle) {
+  const { checkEmGameProject } = await import('../../shared/forge/services/cgame/emgame/check.js');
+  const { emGameIssues, summarizeBoot } = await import('../../shared/forge/services/cgame/emgame/report.js');
+  const records = await fileRecords(projectHandle);
+  const report = await checkEmGameProject(projectHandle);
+  const { compile, boot } = report;
+  const issues = emGameIssues({ compile, boot }, issue);
+  if ([...records.keys()].some(path => /(?:^|\/)(raylib|raygui|nuklear|clay|lvgl|sokol_app|sokol_gfx|SDL)\.h$/i.test(path))) {
+    issues.push(issue('warning', 'c_own_library_header', 'The project ships its own copy of a library header; the Hub links its vendored version, and a stale copy can disagree with it.'));
+  }
+  if (report.project.manifestError) {
+    issues.push(issue('error', 'invalid_project_manifest', `forge-project.json is not valid JSON: ${report.project.manifestError}`));
+  }
+  issues.push(...await audioIssues(report.audio, boot?.audio));
+  const summary = summarizeBoot(boot);
+  return {
+    schemaVersion: 1,
+    kind: 'c-emscripten',
+    checkedAt: new Date().toISOString(),
+    status: statusFromIssues(issues),
+    structure: {
+      fileCount: records.size,
+      totalBytes: [...records.values()].reduce((sum, record) => sum + (record.size || 0), 0),
+      checkedReferences: compile.sources?.length || 0,
+    },
+    compile: {
+      ok: compile.ok, command: compile.command, compiler: compile.compiler, sources: compile.sources,
+      compileMs: compile.compileMs, cached: compile.cached, build: compile.spec, libraries: compile.libraries,
+      log: String(compile.log || '').slice(0, 8000), diagnostics: (compile.diagnostics || []).slice(0, 50),
+    },
+    runtime: summary ? { ...summary, last: undefined, stdout: summary.stdout.slice(-2000), stderr: summary.stderr.slice(-2000) } : null,
+    issues,
+    screenshot: boot?.screenshot || null,
+  };
+}
+
 export async function validateNativeProject(projectDir, stack, { maxNativeSeconds = 60 } = {}) {
   try {
     const response = await fetch('/__agent/validate-native', {
@@ -297,9 +444,17 @@ export async function validateProject({
   projectHandle, projectDir, stack = 'web', budgets, stopReason, libraries = [],
 }) {
   const isWeb = !stack || String(stack).toLowerCase() === 'web';
+  // A C project whose manifest names (or infers) the in-browser runtime is
+  // compiled and played here; an older runtime:"native" C run keeps the
+  // native bridge check it was built for.
+  const runtime = isWeb ? null : (await readProjectManifest(projectHandle, { stack })).manifest.runtime;
   const report = isWeb
     ? await validateWebProject(projectHandle, { offline: true })
-    : await validateNativeProject(projectDir, stack, budgets);
+    : runtime === 'c-wasm'
+      ? await validateCGameProject(projectHandle)
+      : runtime === 'c-emscripten'
+        ? await validateEmGameProject(projectHandle)
+        : await validateNativeProject(projectDir, stack, budgets);
   if (!isWeb) {
     const info = await readProjectManifest(projectHandle, { stack });
     report.projectManifest = info.manifest;

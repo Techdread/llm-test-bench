@@ -22,7 +22,7 @@
 import { html } from 'htm/preact';
 import { useState, useCallback, useEffect, useRef } from 'preact/hooks';
 
-import { ask, quiz, gradeAnswer, explain, isProviderReady, listTranscripts } from '../services/ai-coach.js';
+import { ask, quiz, gradeAnswer, explain, isProviderReady, listTranscripts, appendTranscript } from '../services/ai-coach.js';
 
 const TABS = [
   { id: 'ask', label: 'Ask', icon: 'fa-comment-question' },
@@ -58,7 +58,7 @@ function StreamingAnswer({ text, busy }) {
   `;
 }
 
-function AskTab({ baseOpts, getContext }) {
+function AskTab({ baseOpts, getContext, screenQuestion }) {
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState('');
   const [busy, setBusy] = useState(false);
@@ -68,6 +68,14 @@ function AskTab({ baseOpts, getContext }) {
     if (!question.trim() || busy) return;
     setBusy(true); setError(''); setAnswer('');
     try {
+      // A lab may answer some questions itself (e.g. declining investment
+      // advice) without calling a model. The exchange is still logged.
+      const screened = screenQuestion ? screenQuestion(question) : null;
+      if (screened) {
+        setAnswer(screened);
+        if (baseOpts.dbName) await appendTranscript(baseOpts.dbName, { mode: 'ask', lessonId: baseOpts.lessonId, question, answer: screened, screened: true });
+        return;
+      }
       const ctx = await getContext();
       await ask({ ...baseOpts, context: ctx, question, onChunk: setAnswer });
     } catch (e) {
@@ -75,7 +83,7 @@ function AskTab({ baseOpts, getContext }) {
     } finally {
       setBusy(false);
     }
-  }, [baseOpts, getContext, question, busy]);
+  }, [baseOpts, getContext, question, busy, screenQuestion]);
 
   return html`
     <div>
@@ -298,6 +306,9 @@ export function AICoachPanel({
   // when a new explainTarget arrives, switch to the Explain tab and run
   // the explanation immediately.
   autoExplain = false,
+  // Optional (question) => string | null. A string is shown as the answer
+  // and logged, and no model is called (e.g. a lab's no-advice rule).
+  screenQuestion = null,
 }) {
   // Older callers occasionally passed the object-store name here. Keep their
   // transcripts isolated by deriving the required per-app database name.
@@ -352,7 +363,7 @@ export function AICoachPanel({
         `)}
       </div>
       <div class="coach-tab-body">
-        ${active === 'ask' && html`<${AskTab} baseOpts=${baseOpts} getContext=${getContext} />`}
+        ${active === 'ask' && html`<${AskTab} baseOpts=${baseOpts} getContext=${getContext} screenQuestion=${screenQuestion} />`}
         ${active === 'quiz' && html`<${QuizTab} baseOpts=${baseOpts} getContext=${getContext} />`}
         ${active === 'explain' && html`<${ExplainTab} baseOpts=${baseOpts} getContext=${getContext} explainTarget=${explainTarget} autoRun=${autoExplain} />`}
         ${active === 'history' && html`<${HistoryTab} dbName=${resolvedDbName} lessonId=${lessonId} refreshKey=${active} />`}

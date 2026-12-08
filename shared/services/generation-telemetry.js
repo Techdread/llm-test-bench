@@ -108,6 +108,10 @@ export function capSeries(series, max = THINKING_SERIES_MAX) {
 }
 
 export function appFromLocation(loc = globalThis.location) {
+  // A page that runs another app's code (the Batch API host page) names it.
+  if (loc === globalThis.location && typeof globalThis.__hubTelemetryApp === 'string' && globalThis.__hubTelemetryApp) {
+    return globalThis.__hubTelemetryApp;
+  }
   const path = String(loc?.pathname || '');
   const first = path.split('/').filter(Boolean)[0] || '';
   if (!first || /\.html?$/i.test(first)) return 'hub';

@@ -131,6 +131,7 @@ export async function runCodingAgentTask({
   signal,
   pollMs = 1000,
   onWorkspace,
+  prepareWorkspace,
   onStart,
   onEvent,
   onLive,
@@ -161,6 +162,22 @@ export async function runCodingAgentTask({
     createdAt: startedAt,
   });
   onWorkspace?.(workspace);
+  // Fill the workspace before the agent starts (a studio run copies the app's
+  // source in). A failure here ends the run before any agent is spawned.
+  if (prepareWorkspace) {
+    try {
+      await prepareWorkspace(workspace);
+    } catch (error) {
+      await writeJson(workspace.runDir, 'result.json', {
+        schemaVersion: 1, status: 'failed', appId, runId: workspace.runId, bridgeRunId: null,
+        agent: agentId, model: modelId || null, effort: resolvedEffort || null,
+        outputFile: workspace.outputFile, projectDir: workspace.projectDir, startedAt,
+        finishedAt: new Date().toISOString(), eventCount: 0,
+        error: 'Preparing the workspace failed: ' + (error.message || String(error)),
+      }).catch(() => {});
+      throw error;
+    }
+  }
 
   const pollOutput = async () => {
     if (polling) return;

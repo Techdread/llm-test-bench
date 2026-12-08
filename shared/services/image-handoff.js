@@ -55,6 +55,13 @@ export const IMAGE_HANDOFF_TARGETS = [
     path: '',
   },
   {
+    id: 'understory-studio-v2',
+    label: 'Understory Studio v2',
+    icon: 'fa-cube',
+    description: 'Open in Understory Studio v2 — the same loop with rounded and blended shapes, for smoother, less primitive-looking assets.',
+    path: '',
+  },
+  {
     id: 'image-to-mesh-modly',
     label: 'Image-to-Mesh',
     icon: 'fa-cube',

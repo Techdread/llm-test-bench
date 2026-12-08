@@ -130,13 +130,36 @@ export async function resolveBundleFiles(bundle, { fetchImpl = globalThis.fetch,
   return files;
 }
 
+/** Static `import … from '<specifier>'` lines of a module's source. */
+export function staticImports(source) {
+  return [...source.matchAll(/^\s*import\s[^;]*?from\s*['"]([^'"]+)['"]/gm), ...source.matchAll(/^\s*import\s*['"]([^'"]+)['"]/gm)]
+    .map(m => m[1]);
+}
+
 let previewerSource = null;
-/** The previewer's source, handed to the runner frame (it cannot import from this origin). */
+/**
+ * The previewer's source, handed to the runner frame, which cannot import from
+ * this origin. The previewer's own imports travel with it as `deps`
+ * ([specifier, source] pairs); the frame turns each into a blob URL of its own
+ * and points the import at it. A dependency must not import anything itself.
+ * @returns {Promise<{ main: string, deps: [string, string][] }>}
+ */
 export function loadPreviewerSource(fetchImpl = globalThis.fetch) {
-  previewerSource ||= fetchImpl(PREVIEWER_MODULE.href).then(res => {
-    if (!res.ok) throw new Error(`Could not load the previewer (${res.status}).`);
+  const get = async (url, what) => {
+    const res = await fetchImpl(url.href);
+    if (!res.ok) throw new Error(`Could not load the ${what} (${res.status}).`);
     return res.text();
-  }).catch(error => { previewerSource = null; throw error; });
+  };
+  previewerSource ||= (async () => {
+    const main = await get(PREVIEWER_MODULE, 'previewer');
+    const deps = [];
+    for (const specifier of new Set(staticImports(main))) {
+      const text = await get(new URL(specifier, PREVIEWER_MODULE), `previewer module ${specifier}`);
+      if (staticImports(text).length) throw new Error(`${specifier} imports other modules, so it cannot run in the showcase frame.`);
+      deps.push([specifier, text]);
+    }
+    return { main, deps };
+  })().catch(error => { previewerSource = null; throw error; });
   return previewerSource;
 }
 
@@ -153,7 +176,13 @@ export function runnerSrcdoc() {
     try {
       const { files, entry, previewer, bootstrap, token } = e.data;
       const map = new Map(files.map(f => [f.path, new File([f.data], f.path.split('/').pop(), { type: f.type, lastModified: 0 })]));
-      const mod = await import(URL.createObjectURL(new Blob([previewer], { type: 'text/javascript' })));
+      const p = typeof previewer === 'string' ? { main: previewer, deps: [] } : previewer;
+      let source = p.main;
+      for (const [specifier, text] of p.deps) {
+        const url = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }));
+        for (const q of ["'", '"']) source = source.split(q + specifier + q).join(q + url + q);
+      }
+      const mod = await import(URL.createObjectURL(new Blob([source], { type: 'text/javascript' })));
       const built = await mod.buildPreview(null, { files: map, entry, bootstrap, diagnosticsToken: token });
       if (!built.ok) throw new Error(built.reason || 'no page to open');
       const page = await (await fetch(built.url)).text();

@@ -61,6 +61,258 @@
         "original-world"
       ],
       "watchFor": "Any rule of the camera and movement section broken (axes, angle direction, strafe, mouse, frame-rate independence); a later build stage started while an earlier one is half-done; a raycaster instead of the portal renderer; untextured floors and ceilings; enemies with one view instead of 8; no infighting or splash damage; doors, lift, crusher, flicker or secret missing; only one level; no automap or split-screen; numbers hard-coded instead of read from src/config.js."
+    },
+    {
+      "basedOn": "after-burner",
+      "level": "brief",
+      "id": "kestrel-rush-brief",
+      "title": "Kestrel Rush",
+      "inspiredBy": "After Burner",
+      "file": "after-burner.brief.md",
+      "tags": [
+        "arcade",
+        "rail-shooter",
+        "pseudo-3d",
+        "original-world"
+      ],
+      "watchFor": "Enemies drawn at one size instead of scaling with F/z; the horizon not tilting with the bank; no Harriers overtaking from behind; lock-on that fires without gathering up to 4 locks; a barrel roll that does not break missile locks; missiles with no warning arrow; the Gunship's core hittable before its parts; numbers hard-coded instead of read from src/config.js and src/stage.js."
+    },
+    {
+      "basedOn": "after-burner",
+      "level": "design",
+      "id": "kestrel-rush-design",
+      "title": "Kestrel Rush",
+      "inspiredBy": "After Burner",
+      "file": "after-burner.design.md",
+      "tags": [
+        "arcade",
+        "rail-shooter",
+        "pseudo-3d",
+        "original-world"
+      ],
+      "watchFor": "Only leg 1 built and the build order abandoned halfway; canyon walls and the ground not lethal; Night Crossing with no flares or Wraiths only visible by their engines; bosses as a single health bar instead of parts; the Pyre Spire missing its three phases; the heat gauge ignored; no difficulty table, continue or ranking; HUD rotating with the world."
+    },
+    {
+      "basedOn": "sonic",
+      "level": "brief",
+      "id": "rollick-brief",
+      "title": "Rollick",
+      "inspiredBy": "Sonic the Hedgehog",
+      "file": "sonic.brief.md",
+      "tags": [
+        "platformer",
+        "momentum",
+        "slope-physics",
+        "original-world"
+      ],
+      "watchFor": "Flat Mario-style movement with no ground speed along slopes; speed capped at 6 so loops can be cleared from a standstill; loops faked with a teleport or an animation instead of the φ path; the stage data altered or redrawn by hand; jumps always straight up on slopes; glints not scattering on a hit; no spin dash; camera snapping instead of following its window."
+    },
+    {
+      "basedOn": "sonic",
+      "level": "design",
+      "id": "rollick-design",
+      "title": "Rollick",
+      "inspiredBy": "Sonic the Hedgehog",
+      "file": "sonic.design.md",
+      "tags": [
+        "platformer",
+        "momentum",
+        "slope-physics",
+        "original-world"
+      ],
+      "watchFor": "Only Act 1 built; loop ring layering missing so Rollick is never seen inside the loop; rolling using running physics; no slip on steep slopes; the Grindstone without its phase change or flash invulnerability; item pods and gilded acorns missing; Act 2's double loop or Tinwork Mill's boss arena not used; time bonus table ignored; no saving."
+    },
+    {
+      "basedOn": "diablo",
+      "level": "brief",
+      "id": "emberdeep-brief",
+      "title": "Emberdeep",
+      "inspiredBy": "Diablo",
+      "file": "diablo.brief.md",
+      "tags": [
+        "arpg",
+        "isometric",
+        "procedural",
+        "loot",
+        "original-world"
+      ],
+      "watchFor": "Top-down instead of isometric, or wrong draw order so actors show through walls; WASD instead of click-to-move A*; one hand-built level instead of generated floors; floors not kept when revisited; loot with fixed stats or affixes not gated by item level; equipment that does not change the character panel; monsters that never leash home; the Cinder Prior's ring without a gap."
+    },
+    {
+      "basedOn": "diablo",
+      "level": "design",
+      "id": "emberdeep-design",
+      "title": "Emberdeep",
+      "inspiredBy": "Diablo",
+      "file": "diablo.design.md",
+      "tags": [
+        "arpg",
+        "isometric",
+        "procedural",
+        "loot",
+        "original-world"
+      ],
+      "watchFor": "Caves built with the room generator instead of cellular automata; no champion packs or modifiers; spells without tomes or levels; no identification; the affix tables shortened; uniques missing; waypoints, shrines or corpse recovery left out; the Hearth Mother without her lava-floor phase; the save not keeping explored floors."
+    },
+    {
+      "basedOn": "hades",
+      "level": "brief",
+      "id": "undertide-brief",
+      "title": "Undertide",
+      "inspiredBy": "Hades",
+      "file": "hades.brief.md",
+      "tags": [
+        "roguelite",
+        "action",
+        "isometric",
+        "boons",
+        "original-world"
+      ],
+      "watchFor": "A dash without invulnerability; enemy attacks with no ground telegraph; doors that do not show their reward before the choice; boons as flat stat boosts or offered from the wrong patron; Scald stacks invisible; the duo offered before its requirements are held; Captain Brack without adds at 50%; pearls and Shell Shrine upgrades not persisted; Orla's lines generic."
+    },
+    {
+      "basedOn": "hades",
+      "level": "design",
+      "id": "undertide-design",
+      "title": "Undertide",
+      "inspiredBy": "Hades",
+      "file": "hades.design.md",
+      "tags": [
+        "roguelite",
+        "action",
+        "isometric",
+        "boons",
+        "original-world"
+      ],
+      "watchFor": "More than three patrons appearing in one run; Chill without Frozen and shatter; Encrust missing; the Anchor never unlocked; elites without armour bars; the Choir or Morvaunt missing; household lines not conditioned on the last run; poms, hammers or the market absent; the codex not filled; the boon table altered."
+    },
+    {
+      "basedOn": "dragons-lair",
+      "level": "brief",
+      "id": "clockwork-keep-brief",
+      "title": "Clockwork Keep",
+      "inspiredBy": "Dragon's Lair",
+      "file": "dragons-lair.brief.md",
+      "tags": [
+        "arcade",
+        "interactive-movie",
+        "qte",
+        "original-world"
+      ],
+      "watchFor": "Buttons or arrows on screen telling the player what to press outside Cue mode; static pictures instead of continuous animations; one generic death instead of each move's own failure; a failed scene skipped instead of replayed; the pool not shuffled; mirrored scenes not flipped or keeping the original inputs; the scene data altered; no Wyrm finale."
+    },
+    {
+      "basedOn": "dragons-lair",
+      "level": "design",
+      "id": "clockwork-keep-design",
+      "title": "Clockwork Keep",
+      "inspiredBy": "Dragon's Lair",
+      "file": "dragons-lair.design.md",
+      "tags": [
+        "arcade",
+        "interactive-movie",
+        "qte",
+        "original-world"
+      ],
+      "watchFor": "The gear pit branch not leading to the oil cellar or chain room; Master difficulty not punishing early input; no loop 2; the practice room or timing strip missing; the death reel absent; failures reused between moves; scenes missing from the pool; camera moves and parallax left out; sounds not scheduled on the scene clock."
+    },
+    {
+      "basedOn": "dune-2",
+      "level": "brief",
+      "id": "saltwind-brief",
+      "title": "Saltwind",
+      "inspiredBy": "Dune II",
+      "file": "dune-2.brief.md",
+      "tags": [
+        "rts",
+        "base-building",
+        "harvesting",
+        "original-world"
+      ],
+      "watchFor": "Credits as a trickle instead of crawlers hauling brine to a refinery; no thrashers, or thrashers crossing rock; buildings placeable on sand or far from the base; no slab decay; a flat build list with no requirements; power ignored; no fog; an AI that spawns units from nothing or never attacks; the map altered."
+    },
+    {
+      "basedOn": "dune-2",
+      "level": "design",
+      "id": "saltwind-design",
+      "title": "Saltwind",
+      "inspiredBy": "Dune II",
+      "file": "dune-2.design.md",
+      "tags": [
+        "rts",
+        "base-building",
+        "harvesting",
+        "original-world"
+      ],
+      "watchFor": "Three factions identical apart from colour; no palace superweapons; carryalls, engineers or veterancy missing; brine blooms never erupting; the AI ignoring the fog or not rebuilding; a fixed mission order with no territory choice; maps 2 and 3 unused; damage modifiers by armour type ignored; campaign progress not saved."
+    },
+    {
+      "basedOn": "starcraft",
+      "level": "brief",
+      "id": "riftfall-brief",
+      "title": "Riftfall",
+      "inspiredBy": "StarCraft",
+      "file": "starcraft.brief.md",
+      "tags": [
+        "rts",
+        "asymmetric",
+        "base-building",
+        "original-world"
+      ],
+      "watchFor": "Three races sharing one build pipeline with different art; Skein units produced from a building instead of larvae; creep or Pillar power not enforced; Warden buildings finishing without a rigger present; no lift-off; shields as extra HP that never regenerate; supply raised the same way by every race; high ground with no vision or miss rule; the map altered."
+    },
+    {
+      "basedOn": "starcraft",
+      "level": "design",
+      "id": "riftfall-design",
+      "title": "Riftfall",
+      "inspiredBy": "StarCraft",
+      "file": "starcraft.design.md",
+      "tags": [
+        "rts",
+        "asymmetric",
+        "base-building",
+        "original-world"
+      ],
+      "watchFor": "No detection counter to cloaked Shades and burrowed Lurkers; upgrades applying only to new units; siege mode or splash missing; smart casting that spends every caster's energy; warp gates absent; creep never receding; the AI playing a shared production model; a single shared campaign instead of three; Ashfall Crossing unused."
+    },
+    {
+      "basedOn": "myst",
+      "level": "brief",
+      "id": "lumen-isle-brief",
+      "title": "Lumen Isle",
+      "inspiredBy": "Myst",
+      "file": "myst.brief.md",
+      "tags": [
+        "adventure",
+        "first-person",
+        "puzzle",
+        "three.js",
+        "original-world"
+      ],
+      "watchFor": "Free WASD or mouse-look movement instead of node-to-node clicks; any HUD, inventory or hint text on screen; three.js loaded from a CDN instead of lib/three.min.js; the tide clock draining the causeway at any time but 4:40; journals as one-screen summaries; puzzle answers printed instead of observable; both shards takeable; the node graph altered.",
+      "libraries": [
+        "three"
+      ]
+    },
+    {
+      "basedOn": "myst",
+      "level": "design",
+      "id": "lumen-isle-design",
+      "title": "Lumen Isle",
+      "inspiredBy": "Myst",
+      "file": "myst.design.md",
+      "tags": [
+        "adventure",
+        "first-person",
+        "puzzle",
+        "three.js",
+        "original-world"
+      ],
+      "watchFor": "Reaches gated into a fixed order; any death, timer or fail state; machines that only accept the answer instead of behaving like mechanisms; the prism beam not drawn live; the cart puzzle failing instead of looping back; fewer than four endings; mixed shards freeing a sibling; the hearth or Stillwater missing; no save of machine states.",
+      "libraries": [
+        "three"
+      ]
     }
   ]
 }

@@ -20,6 +20,7 @@ import {
   FALLBACK_NODE,
 } from './wan2gp-nodes.js';
 import { suite, hydrateSuite, setSuite, getSuiteField } from './suite-prefs.js';
+import { parseBridgeRoutes, bridgedBaseUrl } from './wan2gp-bridge.js';
 
 const PREFS_AREA = 'wan2gp';
 const FIELD_JOB_LIMIT = 'jobLimit';
@@ -170,6 +171,43 @@ export function saveAutoRefresh(enabled) {
   setSuite(PREFS_AREA, FIELD_AUTO_REFRESH, enabled ? 'true' : 'false');
 }
 
+// serve.py bridges each named LAN node at /__wan2gp/node/<id>/ and lists
+// them at /__wan2gp/node/. A registry node whose address the bridge covers is
+// sent through it: same-origin, token added server-side, and reachable from
+// a headset or an HTTPS page where a direct http://192.168.x.x call is not.
+// Without serve.py (or an older one) the list is empty and calls go direct.
+export { parseBridgeRoutes, bridgedBaseUrl };
+export const WAN2GP_BRIDGE_NODES_PATH = `${DEFAULT_ENDPOINT}/node/`;
+let bridgeRoutesPromise = null;
+
+function loadBridgeRoutes() {
+  if (bridgeRoutesPromise) return bridgeRoutesPromise;
+  if (typeof window === 'undefined' || !/^https?:$/.test(window.location?.protocol || '')) {
+    return Promise.resolve(new Map());
+  }
+  bridgeRoutesPromise = (async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3000);
+    try {
+      const res = await fetch(WAN2GP_BRIDGE_NODES_PATH, {
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+      if (!res.ok) return new Map();
+      return parseBridgeRoutes(await res.json());
+    } catch {
+      return new Map();
+    } finally {
+      clearTimeout(timer);
+    }
+  })();
+  return bridgeRoutesPromise;
+}
+
+async function routedBaseUrl(node) {
+  return bridgedBaseUrl(node?.baseUrl, await loadBridgeRoutes());
+}
+
 function apiUrl(path, params, baseUrl) {
   const base = cleanEndpoint(baseUrl) || DEFAULT_ENDPOINT;
   const cleanPath = String(path || '').replace(/^\/+/, '');
@@ -242,7 +280,7 @@ export async function requestJson(path, options = {}) {
   const token = auth ? tokenForRequest(node) : '';
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const res = await fetch(apiUrl(path, params, node.baseUrl), {
+  const res = await fetch(apiUrl(path, params, await routedBaseUrl(node)), {
     method,
     headers,
     body: payload,
@@ -332,7 +370,7 @@ export async function downloadFile(path, opts) {
   const headers = {};
   const token = tokenForRequest(node);
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(apiUrl('/api/file', { path }, node.baseUrl), {
+  const res = await fetch(apiUrl('/api/file', { path }, await routedBaseUrl(node)), {
     headers,
     signal: o.signal,
   });

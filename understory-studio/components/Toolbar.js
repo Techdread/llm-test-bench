@@ -51,6 +51,7 @@ export function Toolbar({
         ${tab('projects', 'Projects', 'fa-folder-open')}
         ${tab('studio', 'Studio', 'fa-wand-magic-sparkles')}
         ${tab('runs', 'Runs', 'fa-clock-rotate-left')}
+        ${tab('catalogue', 'Catalogue', 'fa-list-check')}
       </div>
 
       <div class="toolbar-right">
@@ -61,9 +62,9 @@ export function Toolbar({
         </button>
         <div class="toolbar-divider"></div>
         <button class="btn" onClick=${onWanLibrary} disabled=${busy}
-                title="Pick a reference from images WAN2GP has already generated">
+                title="Pick a reference from images the hub's image apps have saved (Cute Animals, Game Art Studio, …) or either WAN2GP GPU has made">
           <i class="fa-solid fa-photo-film"></i>
-          <span class="btn-label">WAN2GP</span>
+          <span class="btn-label">Images</span>
         </button>
         <button class="btn" onClick=${onPickDirectory}
                 title=${directoryName ? `Data root: ${directoryName} (click to change)` : 'Connect a folder to save your work'}>

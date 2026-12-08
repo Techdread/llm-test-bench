@@ -17,9 +17,9 @@ import { runHtmlSandbox, runStatusLabel } from './services/sandboxRunner.js';
 import { addConsoleEntry, consoleCounts, mergePreviewErrors } from './services/previewConsole.js';
 import { planRunMerge } from './services/runs.js';
 import { withRating, ratingFromKey, RATING_MAX } from './services/rating.js';
-import { auditHtml, healHtml, repairAgainstAudit } from './services/refine.js';
 import { MetadataPanel } from './components/MetadataPanel.js';
 import { SaveDialog } from './components/SaveDialog.js';
+import { DownloadHtmlDialog } from './components/DownloadHtmlDialog.js';
 import { Toast } from './components/Toast.js';
 import { ApiKeyDialog } from './components/ApiKeyDialog.js';
 import { ProviderSettingsDialog } from '../shared/components/ProviderSettingsDialog.js';
@@ -40,6 +40,7 @@ import { sendToCodeMorphLab } from '../shared/services/code-morph-handoff.js';
 import * as meta from './services/metadata.js';
 import * as library from './services/library.js';
 import * as openrouter from './services/openrouter.js';
+import { createBatchDeps, stripCodeFences } from './services/batchDeps.js';
 import {
   buildPromptGalleryAgentTask, PROMPT_GALLERY_AGENT_OUTPUT, PROMPT_GALLERY_AGENT_BUDGET_OVERRIDES,
 } from './services/codingAgent.js';
@@ -61,6 +62,12 @@ function getRoute() {
   const firstSlash = path.indexOf('/');
   if (firstSlash === -1) return { name: path || 'create', param: '' };
   return { name: path.substring(0, firstSlash), param: path.substring(firstSlash + 1) };
+}
+
+// A generation id is "<folder>/<file>"; encode each part so the slash stays
+// a separator and a literal "%" in a file name survives the round trip.
+function viewRoute(id) {
+  return 'view/' + String(id || '').split('/').map(encodeURIComponent).join('/');
 }
 
 function decodeRouteParam(value) {
@@ -175,6 +182,8 @@ function App() {
 
   // UI state
   const [showSaveDialog, setShowSaveDialog] = useState(false);
+  // The generation whose page is being downloaded as a named .html file.
+  const [downloadGeneration, setDownloadGeneration] = useState(null);
   const [showBatchDialog, setShowBatchDialog] = useState(false);
   const batchIdRef = useRef('');
   // One controller per batch: Stop aborts every in-flight call (all lanes), so
@@ -190,6 +199,16 @@ function App() {
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
+
+  // Opening a generation shows the page alone; the details sidebar slides in
+  // on request and the choice is remembered.
+  const [viewDetailsOpen, setViewDetailsOpen] = useState(() => {
+    try { return localStorage.getItem(VIEW_DETAILS_KEY) === 'open'; } catch { return false; }
+  });
+  const toggleViewDetails = useCallback(() => setViewDetailsOpen(open => !open), []);
+  useEffect(() => {
+    try { localStorage.setItem(VIEW_DETAILS_KEY, viewDetailsOpen ? 'open' : 'closed'); } catch { /* storage off */ }
+  }, [viewDetailsOpen]);
 
   // The full-screen preview belongs to Create: leaving closes it, so it does
   // not reopen over the editor on the way back.
@@ -460,13 +479,16 @@ function App() {
   // Load full generation when viewing
   useEffect(() => {
     if (route.name === 'view' && route.param && rootHandle) {
-      setSelectedId(route.param);
+      // Chrome percent-encodes non-ASCII in the hash (a model label's "·"
+      // arrives as %C2%B7), so the id must be decoded before it names a file.
+      const viewId = decodeRouteParam(route.param);
+      setSelectedId(viewId);
       // Clear previous generation so its iframe unmounts before the new one renders
       // (otherwise old scripts/animations keep running while srcdoc is swapped)
-      if (selectedGeneration && selectedGeneration.id !== route.param) {
+      if (selectedGeneration && selectedGeneration.id !== viewId) {
         setSelectedGeneration(null);
       }
-      loadFullGeneration(route.param);
+      loadFullGeneration(viewId);
     }
   }, [route.name, route.param, rootHandle]);
 
@@ -581,7 +603,7 @@ function App() {
         );
         clearPromptGalleryReturnHandoff();
         await refreshGenerations();
-        navigate('view/' + result.id);
+        navigate(viewRoute(result.id));
         addToast(`Saved morphed result: ${result.id}`, 'success');
       } catch (e) {
         addToast('Code Morph return failed: ' + e.message, 'error');
@@ -812,7 +834,7 @@ function App() {
 
   const handleSelectGalleryItem = useCallback((id, folderId = '') => {
     setGalleryReturnFolder(folderId || '');
-    navigate('view/' + id);
+    navigate(viewRoute(id));
   }, [navigate]);
 
   const handleOpenGalleryProject = useCallback((folderId) => {
@@ -948,6 +970,12 @@ function App() {
       addToast('Failed to delete: ' + e.message, 'error');
     }
   }, [rootHandle, navigateToGallery, addToast]);
+
+  const handleDownloadGeneration = useCallback((id) => {
+    const generation = (selectedGeneration?.id === id ? selectedGeneration : null)
+      || generations.find(g => g.id === id);
+    if (generation) setDownloadGeneration(generation);
+  }, [generations, selectedGeneration]);
 
   const handleCompareFromView = useCallback((id) => {
     setCompareIds(prev => prev.includes(id) ? prev : [...prev, id].slice(0, 4));
@@ -1270,87 +1298,9 @@ function App() {
 
   // Injected operations the batch runner drives. Rebuilt when the model,
   // directory, or the generations snapshot (skip/has-run data) changes.
-  const batchDeps = useMemo(() => ({
-    beginRun: () => { batchAbortRef.current = new AbortController(); },
-    abortInFlight: () => batchAbortRef.current.abort(),
-    generate: async (promptText, { model: mdl, promptItem, checklist, onChunk, onStats } = {}) => {
-      const target = batchTarget(mdl);
-      let finalHtml = '';
-      const generationPrompt = checklist ? [
-        `ORIGINAL PROMPT:\n${promptText}`,
-        promptItem?.notes ? `WATCH FOR:\n${promptItem.notes}` : '',
-        `HOST-DERIVED ACCEPTANCE CHECKLIST:\n${JSON.stringify(checklist)}`,
-        'Build the requested page and satisfy the checklist. Return only the complete standalone HTML document.',
-      ].filter(Boolean).join('\n\n') : promptText;
-      await openrouter.generateHtml(generationPrompt, target.providerId, target.modelId, (partial) => {
-        finalHtml = stripCodeFences(partial);
-        onChunk?.(finalHtml);
-      }, onStats, target.params, { signal: batchAbortRef.current.signal });
-      return finalHtml;
-    },
-    runSandbox: (h) => runHtmlSandbox(h),
-    heal: ({ model: mdl, prompt, html: htmlDoc, errors, onChunk, onStats }) => {
-      const target = batchTarget(mdl);
-      return healHtml({ ...target, prompt, html: htmlDoc, errors, onChunk, onStats, signal: batchAbortRef.current.signal });
-    },
-    audit: ({ model: mdl, promptItem, checklist, html: htmlDoc, sandbox, onStats }) => {
-      const target = batchTarget(mdl);
-      return auditHtml({
-        ...target, prompt: promptItem.prompt, notes: promptItem.notes || '', checklist, html: htmlDoc, sandbox, onStats,
-        signal: batchAbortRef.current.signal,
-      });
-    },
-    repair: ({ model: mdl, promptItem, html: htmlDoc, sandbox, failedChecks, repairTasks, onChunk, onStats }) => {
-      const target = batchTarget(mdl);
-      return repairAgainstAudit({
-        ...target, prompt: promptItem.prompt, html: htmlDoc, sandbox, failedChecks, repairTasks, onChunk, onStats,
-        signal: batchAbortRef.current.signal,
-      });
-    },
-    load: (id) => meta.loadGeneration(rootHandle, id),
-    save: async ({ prompt, promptText, response, model: mdl, tags, kind, healAttempts, verification, derivedFrom }) => {
-      const derivedTitle = prompt.title
-        || (promptText.split('\n').find(l => l.trim()) || 'untitled').trim().slice(0, 60);
-      const folder = library.slugify(derivedTitle);
-      const note = kind === 'healed'
-        ? `Batch self-heal (${healAttempts} attempt${healAttempts === 1 ? '' : 's'})`
-        : kind === 'verified-repair'
-          ? `Verified generation repair round ${verification?.round || 0}`
-          : kind === 'verified-original'
-            ? 'Verified generation original'
-        : 'Batch generated';
-      const metadata = {
-        ...meta.createMetadata(mdl.label || mdl.modelId || 'unknown', tags, note),
-        modelId: mdl.modelId,
-        providerId: mdl.providerId,
-        aiGenerated: true,
-        batch: {
-          // A multi-model batch gives each model its own run (lane) id and ties
-          // them with groupId; a one-model batch has neither and uses the dialog's id.
-          id: mdl.batchRunId || batchIdRef.current, kind, healAttempts: healAttempts || 0,
-          promptSet: library.promptSetOf(prompt), generatedAt: new Date().toISOString(),
-          ...(mdl.batchGroupId ? { groupId: mdl.batchGroupId } : {}),
-        },
-        ...(verification ? {
-          schemaVersion: 2,
-          source: 'verified-generation',
-          derivedFrom: derivedFrom || '',
-          verification: { ...verification, runId: verification.runId || mdl.batchRunId || batchIdRef.current },
-        } : {}),
-      };
-      return meta.saveGeneration(rootHandle, folder, promptText, response, metadata);
-    },
-    hasExistingForModel: (prompt, mdl) => {
-      const slug = library.slugify(prompt.title || '');
-      return generations.some(g => {
-        const folder = g.folderId || g.id;
-        const folderMatch = folder === slug
-          || (folder.startsWith(slug + '-') && /^\d+$/.test(folder.slice(slug.length + 1)));
-        if (!folderMatch) return false;
-        const m = g.metadata || {};
-        return m.modelId === mdl.modelId || (mdl.label && m.model === mdl.label);
-      });
-    },
+  const batchDeps = useMemo(() => createBatchDeps({
+    rootHandle, generations, abortRef: batchAbortRef, targetOf: batchTarget,
+    batchId: () => batchIdRef.current,
   }), [batchTarget, rootHandle, generations]);
 
   const handleOpenBatch = useCallback(async () => {
@@ -1389,9 +1339,15 @@ function App() {
         e.preventDefault();
         navigateToGallery();
       }
-      if (e.key === 'Escape' && route.name === 'view') {
+      if (e.key === 'Escape' && route.name === 'view' && !document.fullscreenElement) {
         e.preventDefault();
         navigateToGallery();
+      }
+      // D shows or hides the details sidebar in view mode (not while typing).
+      if (route.name === 'view' && !e.ctrlKey && !e.metaKey && !e.altKey
+        && (e.key === 'd' || e.key === 'D') && !isTypingTarget(e.target)) {
+        e.preventDefault();
+        toggleViewDetails();
       }
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
         e.preventDefault();
@@ -1409,7 +1365,7 @@ function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [route.name, selectedGeneration, handleUpdateMetadata, addToast, navigateToGallery]);
+  }, [route.name, selectedGeneration, handleUpdateMetadata, addToast, navigateToGallery, toggleViewDetails]);
 
   const renderContent = () => {
     switch (route.name) {
@@ -1457,15 +1413,18 @@ function App() {
           onDelete=${handleDelete}
           onArchive=${handleArchiveGenerations}
           onCompare=${handleCompareFromView}
+          onDownload=${handleDownloadGeneration}
         />`;
 
       case 'view':
         return html`
-          <div class="view-screen">
+          <div class=${'view-screen' + (viewDetailsOpen ? ' details-open' : '')}>
             <div class="view-preview">
-              <button class="view-back-btn" onClick=${navigateToGallery} title="Back to gallery (Esc)">
-                <i class="fa-solid fa-arrow-left"></i> Back
-              </button>
+              <${ViewControls}
+                onBack=${navigateToGallery}
+                detailsOpen=${viewDetailsOpen}
+                onToggleDetails=${toggleViewDetails}
+              />
               ${selectedGeneration?.response
             ? html`<${ViewIframe}
                     key=${selectedGeneration.id}
@@ -1475,6 +1434,7 @@ function App() {
             : html`<div class="gallery-empty"><i class="fa-solid fa-spinner fa-spin"></i><p>Loading...</p></div>`
           }
             </div>
+            <div class="view-details" aria-hidden=${viewDetailsOpen ? 'false' : 'true'} inert=${!viewDetailsOpen}>
             <${MetadataPanel}
               generation=${selectedGeneration}
               response=${selectedGeneration?.response}
@@ -1484,10 +1444,12 @@ function App() {
               onEdit=${handleEdit}
               onDelete=${handleDelete}
               onCompare=${handleCompareFromView}
-              onClose=${navigateToGallery}
+              onDownload=${handleDownloadGeneration}
+              onClose=${() => setViewDetailsOpen(false)}
               allowHandoffs=${crossAppHandoffsEnabled()}
               allowMorph=${crossAppHandoffsEnabled(undefined, 'code-morph-lab-v3')}
             />
+            </div>
           </div>
         `;
 
@@ -1512,7 +1474,7 @@ function App() {
           loadHtml=${loadHtml}
           compareIds=${compareIds}
           onCompareIdsChange=${setCompareIds}
-          onOpen=${(id) => navigate('view/' + id)}
+          onOpen=${(id) => navigate(viewRoute(id))}
         />`;
 
       case 'runs':
@@ -1521,7 +1483,7 @@ function App() {
           loadHtml=${loadHtml}
           hasDirectory=${!!rootHandle}
           onPickDirectory=${handlePickDirectory}
-          onOpen=${(id) => window.open('#/view/' + id, '_blank', 'noopener')}
+          onOpen=${(id) => window.open('#/' + viewRoute(id), '_blank', 'noopener')}
           onRefresh=${refreshGenerations}
           onMerge=${handleMergeRuns}
           onRate=${handleRateGeneration}
@@ -1672,6 +1634,14 @@ function App() {
     <div class="main-content">
       ${renderContent()}
     </div>
+    ${downloadGeneration && html`
+      <${DownloadHtmlDialog}
+        key=${downloadGeneration.id}
+        generation=${downloadGeneration}
+        loadHtml=${loadHtml}
+        onClose=${() => setDownloadGeneration(null)}
+      />
+    `}
     ${showSaveDialog && html`
       <${SaveDialog}
         onSave=${handleSave}
@@ -1781,6 +1751,53 @@ function instrumentIframeHtml(html) {
 // inner document boots with a real window.innerWidth/innerHeight. Without this,
 // content that captures viewport size at startup (e.g. THREE.js renderers)
 // initialises at 0x0 and never recovers.
+const VIEW_DETAILS_KEY = 'prompt-gallery-view-details';
+
+function isTypingTarget(target) {
+  if (!target) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+// Floating controls over an opened generation: back to the gallery, show or
+// hide the details sidebar, and real browser full screen (the whole view
+// screen goes full screen, so the sidebar can still slide in there).
+function ViewControls({ onBack, detailsOpen, onToggleDetails }) {
+  const ref = useRef(null);
+  const [isFullscreen, setIsFullscreen] = useState(!!document.fullscreenElement);
+  useEffect(() => {
+    const onChange = () => setIsFullscreen(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen?.();
+      return;
+    }
+    const screen = ref.current?.closest('.view-screen');
+    screen?.requestFullscreen?.().catch(() => {});
+  };
+  return html`
+    <div class="view-controls" ref=${ref}>
+      <button class="view-control-btn" onClick=${onBack} title="Back to gallery (Esc)">
+        <i class="fa-solid fa-arrow-left"></i> Back
+      </button>
+      <button class=${'view-control-btn' + (detailsOpen ? ' active' : '')} onClick=${onToggleDetails}
+        aria-pressed=${detailsOpen ? 'true' : 'false'}
+        title=${detailsOpen ? 'Hide the details sidebar (D)' : 'Show rating, notes, prompt and actions (D)'}>
+        <i class="fa-solid fa-table-columns"></i> ${detailsOpen ? 'Hide details' : 'Details'}
+      </button>
+      ${document.fullscreenEnabled && html`
+        <button class="view-control-btn" onClick=${toggleFullscreen}
+          title=${isFullscreen ? 'Leave full screen (Esc)' : 'Fill the whole monitor'}>
+          <i class=${'fa-solid ' + (isFullscreen ? 'fa-compress' : 'fa-expand')}></i>
+          ${isFullscreen ? 'Exit full screen' : 'Full screen'}
+        </button>`}
+    </div>
+  `;
+}
+
 function ViewIframe({ generationId, html: htmlContent }) {
   const ref = useRef(null);
   useEffect(() => {
@@ -1803,14 +1820,6 @@ function ViewIframe({ generationId, html: htmlContent }) {
     sandbox="allow-scripts"
     title="Preview"
   />`;
-}
-
-function stripCodeFences(text) {
-  let s = text;
-  // Remove leading ```html or ``` and trailing ```
-  s = s.replace(/^\s*```(?:html)?\s*\n?/, '');
-  s = s.replace(/\n?```\s*$/, '');
-  return s;
 }
 
 render(html`<${App} />`, document.getElementById('app'));

@@ -18,7 +18,7 @@ import {
 } from '../services/notebookLibrary.js';
 
 const LANG_BADGES = {
-  js: 'JS', py: 'Py', c: 'C', rust: 'Rust', lua: 'Lua',
+  js: 'JS', py: 'Py', c: 'C', cpp: 'C++', rust: 'Rust', lua: 'Lua',
   java: 'Java', go: 'Go', scala: 'Scala', clojure: 'Clj',
   html: 'HTML', ui: 'UI', chart: 'Chart',
 };

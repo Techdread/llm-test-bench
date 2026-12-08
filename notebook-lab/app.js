@@ -13,12 +13,15 @@ import { Toast } from './components/Toast.js';
 import { HelpDialog } from '../shared/components/HelpDialog.js';
 import { ProviderSettingsDialog } from '../shared/components/ProviderSettingsDialog.js';
 import { useCodingAgentRun } from '../shared/components/CodingAgentRun.js';
+import { DEFAULT_AGENT_BUDGETS } from '../shared/services/coding-agent.js';
+import { useModelRuns } from './components/useModelRuns.js';
 
 import * as modelProviders from '../shared/services/model-providers.js';
 import * as openrouter from './services/openrouter.js';
 import * as store from './services/notebookStore.js';
 import {
   NOTEBOOK_AGENT_OUTPUT_FILE,
+  NOTEBOOK_AGENT_BUDGET_OVERRIDES,
   buildNotebookAgentTask,
   buildNotebookRepairAgentTask,
   buildNotebookGenerationAgentTask,
@@ -56,6 +59,8 @@ const AGENT_MODELS_KEY = 'notebook-lab-agent-models';
 const LAST_NB_KEY = 'notebook-lab-last-notebook-id';
 const AUTOSAVE_KEY = 'notebook-lab-autosave';
 const APP_ID = 'notebook-lab';
+// CLI-agent runs: no total time limit and no idle timeout; Stop ends them.
+const AGENT_BUDGETS = { ...DEFAULT_AGENT_BUDGETS, ...NOTEBOOK_AGENT_BUDGET_OVERRIDES };
 // Set once the user has opened the Library or closed its hint.
 const LIBRARY_HINT_KEY = 'notebook-lab-library-hint-dismissed';
 
@@ -201,6 +206,8 @@ function App() {
     try { return JSON.parse(localStorage.getItem(AGENT_MODELS_KEY) || '{}'); } catch { return {}; }
   });
   const agentRun = useCodingAgentRun({ appId: 'notebook-lab' });
+  // Model-backend calls, each stoppable (AI generation has no time limit).
+  const modelRuns = useModelRuns();
   const [modelsLoading, setModelsLoading] = useState(false);
   const [apiKeySet, setApiKeySet] = useState(() => openrouter.hasApiKey());
 
@@ -568,6 +575,7 @@ function App() {
     setGenBusy(true);
     setGenSearchStatus('');
     let streamUpdater = null;
+    let modelSignal = null;
     try {
       let searchContext = '';
       if (useWebSearch) {
@@ -617,6 +625,7 @@ function App() {
         const completed = await agentRun.start({
           agentId: selectedAgentId,
           modelId: agentModels[selectedAgentId] || '',
+          budgets: AGENT_BUDGETS,
           task: buildNotebookAgentTask({ kind, prompt, contextCells: ctxCells, variables: nbBridge.snapshot(), searchContext, currentSource }),
           outputFile: notebookAgentOutputFile(kind),
           onOutput: (content) => updateCell(targetId, {
@@ -640,6 +649,7 @@ function App() {
         };
       } else {
         streamUpdater = makeThrottledUpdater((text) => updateCell(targetId, { source: text }));
+        modelSignal = modelRuns.start('cell');
         finalSource = await openrouter.generateCell({
           kind,
           prompt,
@@ -650,6 +660,7 @@ function App() {
           modelId: selectedModelId,
           searchContext,
           onChunk: (partial) => streamUpdater.push(partial),
+          signal: modelSignal,
         });
         streamUpdater.cancel();
         aiMetadata = buildAiMetadata({
@@ -673,11 +684,13 @@ function App() {
       setGenSearchStatus('');
     } catch (e) {
       streamUpdater?.flush();
-      if (!agentRun.wasCancelled()) addToast('Generation failed: ' + e.message, 'error');
+      if (modelSignal?.aborted) addToast('Generation stopped — the partial cell was kept', 'info');
+      else if (!agentRun.wasCancelled()) addToast('Generation failed: ' + e.message, 'error');
     } finally {
+      if (modelSignal) modelRuns.finish('cell', modelSignal);
       setGenBusy(false);
     }
-  }, [genDialog, backend, selectedProviderId, selectedModelId, selectedAgentId, agentModels, agentRun,
+  }, [genDialog, backend, selectedProviderId, selectedModelId, selectedAgentId, agentModels, agentRun, modelRuns,
       notebook.cells, contextCellsFor, updateCell, addToast]);
 
   // Replace a failing cell with a diagnostic-aware repair from the currently
@@ -723,6 +736,7 @@ function App() {
     const repairCell = { ...cell, error: diagnostic };
     const originalError = diagnostic;
     setFixingCellId(cellId);
+    let modelSignal = null;
 
     try {
       let finalSource;
@@ -732,6 +746,7 @@ function App() {
         const completed = await agentRun.start({
           agentId: selectedAgentId,
           modelId: agentModels[selectedAgentId] || '',
+          budgets: AGENT_BUDGETS,
           task: buildNotebookRepairAgentTask({ cell: repairCell, contextCells, variables: nbBridge.snapshot() }),
           outputFile: notebookAgentOutputFile(cell.kind),
         });
@@ -742,12 +757,14 @@ function App() {
           agentRunId: completed.runId,
         };
       } else {
+        modelSignal = modelRuns.start('fix');
         finalSource = await openrouter.repairCell({
           cell: repairCell,
           contextCells,
           variables: nbBridge.snapshot(),
           providerId: selectedProviderId,
           modelId: selectedModelId,
+          signal: modelSignal,
         });
         repairIdentity = { providerId: selectedProviderId, modelId: selectedModelId };
       }
@@ -767,12 +784,20 @@ function App() {
       });
       addToast('AI fix applied — run the cell to verify it', 'success');
     } catch (error) {
-      if (!agentRun.wasCancelled()) addToast(`AI fix failed: ${error.message}`, 'error');
+      if (modelSignal?.aborted || agentRun.wasCancelled()) addToast('AI fix stopped — the cell is unchanged', 'info');
+      else addToast(`AI fix failed: ${error.message}`, 'error');
     } finally {
+      if (modelSignal) modelRuns.finish('fix', modelSignal);
       setFixingCellId(null);
     }
   }, [backend, selectedProviderId, selectedModelId, selectedAgentId, agentModels,
-      agentRun, fixingCellId, addToast, updateCell]);
+      agentRun, modelRuns, fixingCellId, addToast, updateCell]);
+
+  // AI Fix has no time limit: its button turns into Stop while it runs.
+  const handleStopFix = useCallback(() => {
+    if (agentRun.running) agentRun.cancel();
+    modelRuns.cancel('fix');
+  }, [agentRun, modelRuns]);
 
   const handleGenerateNotebook = useCallback(async ({
     prompt,
@@ -804,6 +829,7 @@ function App() {
     setNotebookGenBusy(true);
     setNotebookDraft(null);
     setNotebookGenStatus({ stage: useWebSearch ? 'research' : 'generating', message: useWebSearch ? 'Searching for current sources…' : 'Planning the notebook…', chars: 0 });
+    let modelSignal = null;
     try {
       let searchContext = '';
       let researchResults = [];
@@ -823,6 +849,7 @@ function App() {
         const completed = await agentRun.start({
           agentId: selectedAgentId,
           modelId: agentModels[selectedAgentId] || '',
+          budgets: AGENT_BUDGETS,
           task: buildNotebookGenerationAgentTask({
             prompt, mode, currentNotebook, searchContext, languages, visualOutput, variables: nbBridge.snapshot(),
           }),
@@ -843,6 +870,7 @@ function App() {
           researchSources: researchResults.map(result => ({ ...result, retrievedAt: researchRetrievedAt })),
         };
       } else {
+        modelSignal = modelRuns.start('notebook');
         draft = await openrouter.generateNotebookDraft({
           prompt,
           mode,
@@ -858,6 +886,7 @@ function App() {
             message: 'Streaming the multi-cell notebook…',
             chars: partial.length,
           }),
+          signal: modelSignal,
         });
         provenance = {
           providerId: selectedProviderId,
@@ -891,15 +920,18 @@ function App() {
         chars: 0,
       });
     } catch (error) {
-      if (!agentRun.wasCancelled()) {
+      if (modelSignal?.aborted || agentRun.wasCancelled()) {
+        setNotebookGenStatus({ stage: 'stopped', message: 'Stopped. Nothing was changed; generate again when ready.', chars: 0 });
+      } else {
         const message = error.message || String(error);
         setNotebookGenStatus({ stage: 'error', message, chars: 0 });
         addToast(`Notebook generation failed: ${message}`, 'error');
       }
     } finally {
+      if (modelSignal) modelRuns.finish('notebook', modelSignal);
       setNotebookGenBusy(false);
     }
-  }, [backend, selectedProviderId, selectedModelId, selectedAgentId, agentModels, agentRun, addToast]);
+  }, [backend, selectedProviderId, selectedModelId, selectedAgentId, agentModels, agentRun, modelRuns, addToast]);
 
   const handleApplyGeneratedNotebook = useCallback(() => {
     if (!notebookDraft) return;
@@ -958,20 +990,26 @@ function App() {
       return { ...nb, cells };
     });
     const streamUpdater = makeThrottledUpdater((text) => updateCell(newCell.id, { source: text }));
+    const key = `explain:${cellId}`;
+    const signal = modelRuns.start(key);
     try {
       const finalText = await openrouter.explainCell({
         cell,
         providerId: selectedProviderId,
         modelId: selectedModelId,
         onChunk: (partial) => streamUpdater.push(partial),
+        signal,
       });
       streamUpdater.cancel();
       updateCell(newCell.id, { source: finalText });
     } catch (e) {
       streamUpdater.flush();
-      addToast('Explain failed: ' + e.message, 'error');
+      if (signal.aborted) addToast('Explain stopped — the partial explanation was kept', 'info');
+      else addToast('Explain failed: ' + e.message, 'error');
+    } finally {
+      modelRuns.finish(key, signal);
     }
-  }, [notebook.cells, selectedProviderId, selectedModelId, addToast, updateCell]);
+  }, [notebook.cells, selectedProviderId, selectedModelId, modelRuns, addToast, updateCell]);
 
   // ── Save / Open ──
   const saveNotebookToDisk = useCallback(async (notebookToSave, { promptForRoot = false } = {}) => {
@@ -1271,6 +1309,10 @@ function App() {
           cells=${notebook.cells}
           runningCellId=${runningCellId}
           fixingCellId=${fixingCellId}
+          isExplaining=${cellId => modelRuns.running(`explain:${cellId}`)}
+          isStoppingExplain=${cellId => modelRuns.stopping(`explain:${cellId}`)}
+          onStopExplain=${cellId => modelRuns.cancel(`explain:${cellId}`)}
+          onStopFix=${handleStopFix}
           theme=${theme}
           onInsertAt=${insertCellAt}
           onUpdateCell=${updateCell}
@@ -1340,6 +1382,7 @@ function App() {
         searchStatus=${genSearchStatus}
         isAgent=${backend === 'agent'}
         agentRun=${agentRun}
+        modelRun=${modelRuns.run('cell')}
       />
     `}
     ${notebookGeneratorOpen && html`
@@ -1350,6 +1393,7 @@ function App() {
         draft=${notebookDraft?.draft || null}
         isAgent=${backend === 'agent'}
         agentRun=${agentRun}
+        modelRun=${modelRuns.run('notebook')}
         onGenerate=${handleGenerateNotebook}
         onApply=${handleApplyGeneratedNotebook}
         onDiscardDraft=${discardNotebookDraft}

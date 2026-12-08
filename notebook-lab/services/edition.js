@@ -7,13 +7,14 @@
 // One list drives every place that offers or runs a cell kind, and the public
 // builder (tools/build-public-mvp.mjs) imports it to drop bundled notebooks
 // that use any of these kinds. Clojure runs in the browser (Scittle), so it stays.
+// C++ compiles on serve.py's build service (spec 347), which a static host lacks.
 //
 // DOM-free: the document is injectable, so node tests and the builder can
 // call it. Without a document this reports the private hub.
 
 import { isPublicDistribution } from '../../shared/services/distribution.js';
 
-export const PUBLIC_UNAVAILABLE_KINDS = Object.freeze(['rust', 'java', 'go', 'scala']);
+export const PUBLIC_UNAVAILABLE_KINDS = Object.freeze(['rust', 'java', 'go', 'scala', 'cpp']);
 
 /** Notebook opened on a first visit to the public edition (no draft, no link). */
 export const PUBLIC_START_TUTORIAL = 'tutorial-01-notebook-basics.json';

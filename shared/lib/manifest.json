@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-08T18:02:12.196Z",
+  "generatedAt": "2026-12-08T14:12:34.647Z",
   "root": "shared/lib",
   "notes": [
     "Minimal vendored runtime set for the LLM Test Bench public distribution."
@@ -238,6 +238,34 @@
         "path": "scittle/0.8.33",
         "sources": [
           "npm:scittle@0.8.33"
+        ]
+      }
+    },
+    "xterm": {
+      "6.0.0": {
+        "path": "xterm/6.0.0",
+        "sources": [
+          "https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.mjs",
+          "https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css",
+          "https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/LICENSE"
+        ]
+      }
+    },
+    "xterm-addon-fit": {
+      "0.11.0": {
+        "path": "xterm-addon-fit/0.11.0",
+        "sources": [
+          "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.mjs",
+          "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/LICENSE"
+        ]
+      }
+    },
+    "xterm-addon-web-links": {
+      "0.12.0": {
+        "path": "xterm-addon-web-links/0.12.0",
+        "sources": [
+          "https://cdn.jsdelivr.net/npm/@xterm/addon-web-links@0.12.0/lib/addon-web-links.mjs",
+          "https://cdn.jsdelivr.net/npm/@xterm/addon-web-links@0.12.0/LICENSE"
         ]
       }
     }

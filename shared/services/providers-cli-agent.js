@@ -31,11 +31,13 @@ export const CLI_PROVIDER_PREFIX = 'cli-agent:';
 /** Sentinel model meaning "whatever the CLI itself defaults to". */
 export const CLI_DEFAULT_MODEL = '__cli_default__';
 
-// Generous but bounded: a CLI agent legitimately thinks for minutes, and the
-// bridge watchdog — not the browser — is the authority on when to give up.
+// No time budgets (0 = none, see call-limits.js): a CLI agent can think in
+// silence for many minutes (Neon high: 3–4 min before an animated SVG). A run
+// ends when it finishes, when its process dies, or on Stop; serve.py reports
+// its activity (CPU, bytes received, output) so a person can tell slow from stuck.
 const DEFAULT_BUDGETS = {
-  maxAgentSeconds: 900,
-  idleTimeoutSeconds: 180,
+  maxAgentSeconds: 0,
+  idleTimeoutSeconds: 0,
   maxTurns: 40,
   // Older serve.py builds use one durable scratch directory for every
   // chat-shaped run. Give those pre-existing files headroom so a provider run
@@ -285,7 +287,7 @@ async function fetchScratchFiles(runId) {
   }
 }
 
-async function runAgentChat({ provider, modelId, prompt, attachments, onChunk, signal, budgets, onEvent, onLive, params, telemetry }) {
+async function runAgentChat({ provider, modelId, prompt, attachments, onChunk, signal, budgets, onEvent, onLive, onStart, params, telemetry }) {
   if (!prompt.trim()) throw new Error('empty prompt');
   const stats = createRunStats(undefined, telemetry);
   const messages = [];
@@ -301,9 +303,6 @@ async function runAgentChat({ provider, modelId, prompt, attachments, onChunk, s
     options: agentRunOptions(provider, modelId, params),
     budgets: {
       ...DEFAULT_BUDGETS,
-      // Codex emits completed items rather than token deltas. A long answer
-      // can be silent for minutes; the total run deadline still bounds it.
-      ...(provider.agentId === 'codex' ? { idleTimeoutSeconds: DEFAULT_BUDGETS.maxAgentSeconds } : {}),
       ...(budgets || {}),
     },
     attachments,
@@ -312,6 +311,8 @@ async function runAgentChat({ provider, modelId, prompt, attachments, onChunk, s
     // bridge's phases instead of opening a second record for the same call.
     telemetry,
     onLive,
+    // The bridge run id, for a caller that pauses/resumes the agent (SIGSTOP).
+    onStart,
     onEvent: (event) => {
       onEvent?.(event);
       if (event?.type === 'message' && event.text) {
@@ -402,7 +403,7 @@ export async function chatCompletion({ provider, modelId, messages, tools, telem
   return toOpenAiResponse(text);
 }
 
-export async function streamChatCompletion({ provider, modelId, messages, tools, onChunk, returnResponse = false, signal, params, telemetry, agentBudgets }) {
+export async function streamChatCompletion({ provider, modelId, messages, tools, onChunk, returnResponse = false, signal, params, telemetry, agentBudgets, onAgentEvent, onAgentLive, onAgentStart }) {
   refuseTools(provider, tools);
   const { text } = await runAgentChat({
     provider,
@@ -413,6 +414,9 @@ export async function streamChatCompletion({ provider, modelId, messages, tools,
     params,
     telemetry,
     budgets: agentBudgets,
+    onEvent: onAgentEvent,
+    onLive: onAgentLive,
+    onStart: onAgentStart,
     onChunk: onChunk ? (accumulated => onChunk(accumulated, { content: accumulated, toolCalls: [] })) : null,
   });
   return returnResponse ? toOpenAiResponse(text) : text;

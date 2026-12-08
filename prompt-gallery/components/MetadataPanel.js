@@ -7,7 +7,7 @@ import { sendToBugfixBench } from '../../shared/services/bugfix-bench-handoff.js
 import { VerificationDetails } from './VerificationBadge.js';
 import { sanitizeRichHtml } from '../../shared/services/content-sanitizer.js';
 
-export function MetadataPanel({ generation, response, onUpdateMetadata, onSavePromptToLibrary, onRefine, onEdit, onDelete, onCompare, onClose, allowHandoffs = true, allowMorph = allowHandoffs }) {
+export function MetadataPanel({ generation, response, onUpdateMetadata, onSavePromptToLibrary, onRefine, onEdit, onDelete, onCompare, onDownload, onClose, allowHandoffs = true, allowMorph = allowHandoffs }) {
   const [tagInput, setTagInput] = useState('');
 
   if (!generation) return null;
@@ -158,6 +158,11 @@ export function MetadataPanel({ generation, response, onUpdateMetadata, onSavePr
         <button class="btn" onClick=${() => onCompare(id)} title="Add to compare">
           <i class="fa-solid fa-columns"></i> Compare
         </button>
+        ${onDownload && html`
+          <button class="btn" onClick=${() => onDownload(id)} title="Save this page as an .html file under a name you choose">
+            <i class="fa-solid fa-file-arrow-down"></i> Download
+          </button>
+        `}
         ${onRefine && html`
           <button class="btn" onClick=${() => onRefine(id)} title="Open in Refine — heal errors or add features (saves as a new variant)">
             <i class="fa-solid fa-screwdriver-wrench"></i> Refine

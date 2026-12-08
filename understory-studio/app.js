@@ -15,6 +15,7 @@ import { ViewportPanel } from './components/ViewportPanel.js';
 import { ReviewPanel } from './components/ReviewPanel.js';
 import { ProjectsView } from './components/ProjectsView.js';
 import { RunsView } from './components/RunsView.js';
+import { CatalogueView } from './components/CatalogueView.js';
 import { RigDialog } from './components/RigDialog.js';
 import { CleanupPanel } from './components/CleanupPanel.js';
 import { HelpDialog } from '../shared/components/HelpDialog.js';
@@ -27,7 +28,15 @@ import { subscribeSuite } from '../shared/services/suite-prefs.js';
 import { ensureAppNamespace, getRoot, pickDataFolder } from '../shared/services/data-root-manager.js';
 import { payloadToFile, takeImageHandoff } from '../shared/services/image-handoff.js';
 
-import { MAX_REFERENCES, addReferences } from './services/referenceImage.js';
+import { MAX_REFERENCES, addReferences, normalizeImage } from './services/referenceImage.js';
+import {
+  briefFingerprint, briefFolder, briefSettings, buildReview, buildRunRecord, classifyEnd,
+  evaluateChecks, newRunId, reviewFileName,
+} from './services/catalogueRuns.js';
+import { addRunFile, fetchReferences, listCatalogueRuns, loadCatalogue, promptSha256 } from './services/catalogueStore.js';
+import { DESIGN_CONTRACT_VERSION, RECIPE_GUIDE } from './services/recipeSchema.js';
+import { reviewPrompt } from './services/prompts.js';
+import { getAgentModelEffort } from '../shared/services/agent-backend.js';
 
 import { createStudioViewer } from './services/studioViewer.js';
 import { runStudioBuild } from './services/buildLoop.js';
@@ -337,6 +346,14 @@ function App() {
   const [exporting, setExporting] = useState(false);
   const [blender, setBlender] = useState({ bridge: false, convert: false, version: '', reason: '' });
   const abortRef = useRef(null);
+  // The catalogue pause gate: waiters resolve when it is released.
+  const pauseRef = useRef({ paused: false, since: 0, total: 0, waiters: [] });
+  // Wake anything waiting on the catalogue pause gate (see runCatalogue).
+  const releasePause = useCallback(() => {
+    pauseRef.current.paused = false;
+    const waiters = pauseRef.current.waiters.splice(0);
+    waiters.forEach(resolve => resolve());
+  }, []);
   const [startedAt, setStartedAt] = useState(0);
   const [elapsed, setElapsed] = useState('0:00');
 
@@ -374,8 +391,12 @@ function App() {
     catch (saveError) { notify(`Could not save: ${saveError.message}`); return next; }
   }, [rootName, notify]);
 
-  const generate = useCallback(async (target = rigging, branchFromLatest = false) => {
-    if (!canGenerate) return;
+  // `job` (catalogue runs) supplies its own project, references and settings
+  // instead of what is on screen, starts from no code, can pause between
+  // calls (`beforeCall`), and gets back what happened. Without a job this is
+  // the Generate button, unchanged.
+  const generate = useCallback(async (target = rigging, branchFromLatest = false, job = null) => {
+    if (job ? (busy || !providerId || !modelId) : !canGenerate) return null;
     setError('');
     setBusy(true);
     setStartedAt(Date.now());
@@ -383,29 +404,37 @@ function App() {
 
     const controller = new AbortController();
     abortRef.current = controller;
+    job?.onController?.(controller);
 
+    const src = job || { project, references, brief, kind, rounds };
     // Branch from the selected version, unless this is a prepare-from-latest,
-    // which keeps everything and adds to the end.
-    const base = branchFromLatest ? [...versions] : versions.slice(0, selectedVersion + 1);
+    // which keeps everything and adds to the end. A job always starts fresh.
+    const base = job ? [] : branchFromLatest ? [...versions] : versions.slice(0, selectedVersion + 1);
     let collected = [...base];
+    const outcome = { projectId: src.project.id, versions: 0, approved: false, levels: null, calls: 0, error: null, aborted: false };
 
     // The draft is written BEFORE the first call, so an attempt that fails or
     // is stopped is still in the project list afterwards.
-    let current = { ...project, kind, brief, rigging: target, references, versions: collected };
+    let current = { ...src.project, kind: src.kind, brief: src.brief, rigging: target, references: src.references, versions: collected };
     current = await persist(current);
     setProject(current);
 
     try {
-      await runStudioBuild({
+      const result = await runStudioBuild({
         backend: { providerId, modelId },
         eyes,
-        references, brief, kind, rigging: target, rounds,
-        code: versions[selectedVersion]?.code || '',
+        references: src.references, brief: src.brief, kind: src.kind, rigging: target, rounds: src.rounds,
+        code: job ? '' : versions[selectedVersion]?.code || '',
+        beforeCall: job?.beforeCall || null,
         viewer: {
           load: (design, options) => {
             resetCleanup();
-            return viewerRef.current.load(design, { ...options, kind })
-              .then(info => { setHasModel(true); setObjects(info.objects); setFocus(-1); return info; });
+            return viewerRef.current.load(design, { ...options, kind: src.kind })
+              .then(info => {
+                setHasModel(true); setObjects(info.objects); setFocus(-1);
+                outcome.levels = info.levels || null;
+                return info;
+              });
           },
           captureViews: movement => viewerRef.current.captureViews(movement),
         },
@@ -413,10 +442,12 @@ function App() {
         onStatus: setStatus,
         onViews: setViews,
         onRecord: async entry => {
+          outcome.calls++;
           setExchanges(list => [...list, entry]);
           if (rootName) await appendExchange(current.id, entry).catch(() => {});
         },
         onVersion: async version => {
+          outcome.versions++;
           collected = [...collected, version].slice(-30);
           setVersions(collected);
           setSelectedVersion(collected.length - 1);
@@ -424,11 +455,14 @@ function App() {
           setProject(current);
         },
       });
+      outcome.approved = !!result?.approved;
       refreshProjects();
     } catch (runError) {
       if (runError.name === 'AbortError' || controller.signal.aborted) {
+        outcome.aborted = true;
         setStatus('Stopped. Any unfinished draft has not been reviewed; saved versions are kept.');
       } else {
+        outcome.error = runError;
         setError(runError.message);
         setStatus('The run stopped on an error. The failed call is in the Runs tab.');
       }
@@ -436,15 +470,139 @@ function App() {
       setBusy(false);
       abortRef.current = null;
     }
-  }, [canGenerate, rigging, versions, selectedVersion, project, kind, brief, references,
+    return outcome;
+  }, [canGenerate, busy, rigging, versions, selectedVersion, project, kind, brief, references,
       rounds, providerId, modelId, eyes, rootName, persist, refreshProjects, resetCleanup]);
 
   const cancel = useCallback(() => {
     // Aborting closes the connection, which is what actually stops the model:
     // the provider fetch is cancelled, or the bridge kills the CLI process.
+    // Stop during a catalogue run ends the whole queue, not just this brief.
+    catalogueStopRef.current = true;
+    releasePause();
     abortRef.current?.abort();
     setStatus('Stopping…');
+  }, [releasePause]);
+
+  // ── Catalogue runs (docs/agents/llm-progress-tracking.md) ────────────────
+  // Started only by the user, one brief after another, each as a NEW project.
+  // Pause holds the next model call (never one in flight); Stop aborts.
+  const [catalogue, setCatalogue] = useState(null);
+  const [catalogueRuns, setCatalogueRuns] = useState([]);
+  const [catalogueError, setCatalogueError] = useState('');
+  const [catalogueQueue, setCatalogueQueue] = useState(null);
+  const catalogueStopRef = useRef(false);
+
+  const reloadCatalogue = useCallback(async () => {
+    setCatalogueError('');
+    try { setCatalogue(await loadCatalogue(APP_ID)); }
+    catch (loadError) { setCatalogueError(`Could not load the catalogue: ${loadError.message}`); }
+    if (rootName) setCatalogueRuns(await listCatalogueRuns(APP_ID).catch(() => []));
+  }, [rootName]);
+  useEffect(() => { if (view === 'catalogue') reloadCatalogue(); }, [view, reloadCatalogue]);
+
+  const waitIfPaused = useCallback(async signal => {
+    while (pauseRef.current.paused) {
+      if (signal?.aborted) throw new DOMException('Stopped', 'AbortError');
+      await new Promise(resolve => pauseRef.current.waiters.push(resolve));
+    }
   }, []);
+  const pauseCatalogue = useCallback(() => {
+    if (pauseRef.current.paused) return;
+    Object.assign(pauseRef.current, { paused: true, since: Date.now() });
+    setCatalogueQueue(queue => queue && { ...queue, paused: true });
+    setStatus('Pausing: the run stops before its next model call.');
+  }, []);
+  const resumeCatalogue = useCallback(() => {
+    if (!pauseRef.current.paused) return;
+    pauseRef.current.total += Date.now() - pauseRef.current.since;
+    releasePause();
+    setCatalogueQueue(queue => queue && { ...queue, paused: false });
+  }, [releasePause]);
+
+  const describeModel = useCallback(() => {
+    const provider = modelProviders.getProvider(providerId) || {};
+    const model = { providerId, providerType: provider.type || null, providerName: provider.name || null, modelId, agent: null };
+    if (provider.type === 'cli-agent') {
+      // The bridge does not report the CLI's version, so it stays null.
+      model.agent = { id: provider.agentId, version: null, effort: getAgentModelEffort(provider.agentId, modelId, '') || null };
+    }
+    if (eyes) model.eyes = { providerId: eyes.providerId, modelId: eyes.modelId };
+    return model;
+  }, [providerId, modelId, eyes]);
+
+  const runCatalogue = useCallback(async briefs => {
+    if (busy || !providerId || !modelId || !rootName) return;
+    catalogueStopRef.current = false;
+    const batchId = briefs.length > 1 ? `batch-${newRunId()}` : null;
+    const sentSha256 = await promptSha256(`${RECIPE_GUIDE}\n${reviewPrompt('')}`);
+    for (const [index, entry] of briefs.entries()) {
+      if (catalogueStopRef.current) break;
+      setCatalogueQueue({ index, total: briefs.length, title: entry.title, paused: pauseRef.current.paused });
+      await waitIfPaused().catch(() => {});
+      if (catalogueStopRef.current) break;
+      const folder = briefFolder(entry);
+      const runId = newRunId();
+      const model = describeModel();
+      const startedAt = new Date().toISOString();
+      pauseRef.current.total = 0;
+      let settings, prepared, references, promptHash;
+      try {
+        settings = briefSettings(entry);
+        prepared = await fetchReferences(settings.references);
+        references = await Promise.all(prepared.files.map(file => normalizeImage(file)));
+        promptHash = await promptSha256(briefFingerprint(entry, prepared.hashes));
+      } catch (prepError) {
+        notify(`${folder}: ${prepError.message}`);
+        continue;
+      }
+      const fresh = {
+        ...newProject({ name: `${entry.title} · ${modelId}`, kind: settings.subject, brief: settings.brief, references }),
+        catalogue: { app: APP_ID, brief: folder, runId },
+      };
+      // Show the run on screen exactly as a hand-made one would look.
+      setProject(fresh);
+      setReferences(references); referencesRef.current = references;
+      setBrief(settings.brief); setKind(settings.subject); setRigging(settings.rigging); setRounds(settings.rounds);
+      setVersions([]); setSelectedVersion(-1); setExchanges([]); setViews([]);
+      const write = (name, content) => addRunFile(APP_ID, folder, runId, name, content);
+      await write('started.json', {
+        format: 'hub-catalogue-run-start/1', runId, app: APP_ID, startedAt, contract: DESIGN_CONTRACT_VERSION,
+        brief: { id: entry.id, version: entry.version, target: entry.target }, model, projectId: fresh.id,
+      });
+      await write('prompt.json', {
+        harness: { id: `understory-contract/${DESIGN_CONTRACT_VERSION}`, contract: DESIGN_CONTRACT_VERSION, sentSha256 },
+        brief: settings.brief, settings: { ...settings, referenceHashes: prepared.hashes }, promptSha256: promptHash,
+      });
+      const outcome = await generate(settings.rigging, false, {
+        project: fresh, references, brief: settings.brief, kind: settings.subject, rounds: settings.rounds,
+        beforeCall: waitIfPaused,
+      });
+      const end = outcome
+        ? classifyEnd({ error: outcome.error, aborted: outcome.aborted, versions: outcome.versions })
+        : { status: 'failed', stopReason: { kind: 'error', message: 'The run could not start (another run was busy).' } };
+      const checks = evaluateChecks(entry.constraints, { versions: outcome?.versions || 0, approved: outcome?.approved, levels: outcome?.levels });
+      await write('run.json', buildRunRecord({
+        runId, app: APP_ID, brief: entry, promptSha256: promptHash, sentSha256, contract: DESIGN_CONTRACT_VERSION, model,
+        startedAt, finishedAt: new Date().toISOString(), pausedMs: pauseRef.current.total, ...end,
+        result: outcome && { projectId: outcome.projectId, versions: outcome.versions, approved: outcome.approved, levels: outcome.levels, calls: outcome.calls },
+        checks, batchId,
+      })).catch(writeError => notify(`Could not record ${folder}: ${writeError.message}`));
+      if (end.status === 'stopped') break;
+    }
+    catalogueStopRef.current = false;
+    if (pauseRef.current.paused) { pauseRef.current.paused = false; releasePause(); }
+    setCatalogueQueue(null);
+    setView('catalogue');
+    setCatalogueRuns(await listCatalogueRuns(APP_ID).catch(() => []));
+  }, [busy, providerId, modelId, rootName, waitIfPaused, describeModel, generate, notify, releasePause]);
+
+  const reviewCatalogueRun = useCallback(async (summary, marks) => {
+    try {
+      await addRunFile(APP_ID, summary.folder, summary.runId, reviewFileName(), buildReview({ constraints: marks }));
+      setCatalogueRuns(await listCatalogueRuns(APP_ID));
+    } catch (reviewError) { notify(`Could not save the review: ${reviewError.message}`); }
+  }, [notify]);
 
   // ── Version navigation ───────────────────────────────────────────────────
   const selectVersion = useCallback(async (index) => {
@@ -771,6 +929,17 @@ function App() {
           examples=${examples} onOpenExample=${openExample} openingExample=${openingExample}
         />`}
 
+      ${view === 'catalogue' && html`
+        <${CatalogueView}
+          catalogue=${catalogue} runs=${catalogueRuns} error=${catalogueError}
+          rootReady=${Boolean(rootName)} canRun=${Boolean(providerId && modelId && !busy)}
+          modelLabel=${providerId && modelId ? `${modelProviders.getProvider(providerId)?.name || providerId} / ${modelId}` : ''}
+          queue=${catalogueQueue}
+          onRun=${runCatalogue} onPause=${pauseCatalogue} onResume=${resumeCatalogue} onStop=${cancel}
+          onReview=${reviewCatalogueRun} onReload=${reloadCatalogue}
+          onOpenProject=${id => openProject(id)}
+        />`}
+
       ${view === 'runs' && html`
         <${RunsView}
           exchanges=${exchanges}
@@ -844,14 +1013,14 @@ function App() {
     ${showWanLibrary && html`
       <${Wan2gpImageLibraryDialog}
         appId=${APP_ID}
-        title="Choose a WAN2GP image"
+        title="Choose a generated image"
         onSelect=${async ({ image, blob }) => {
           const added = await addReferenceFiles([new File([blob], image.name, {
             type: blob.type?.startsWith('image/') ? blob.type : 'image/png',
           })]);
           if (added) {
             setView('studio');
-            notify(`Added "${image.name}" from WAN2GP as a reference.`);
+            notify(`Added "${image.name}" from ${image.sourceName || 'WAN2GP'} as a reference.`);
           }
         }}
         onClose=${() => setShowWanLibrary(false)} />`}

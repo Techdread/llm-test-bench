@@ -30,10 +30,29 @@ export class MemFs {
 }
 
 /**
- * Run a WASI module to completion.
- * @returns {{ exitCode: number|null, trap: Error|null, stdout: string, stderr: string }}
+ * The WASI import table on its own, for a host that instantiates and starts the
+ * module itself (the C game runtime does, so it can suspend on imports).
+ *
+ * Optional hooks, all off by default so runWasi behaves exactly as before:
+ *  - onOutput(fd, bytes)   also called for every stdout/stderr write
+ *  - readStdin(maxBytes)   async; makes fd_read async (wrap it for JSPI) and
+ *                          asks for stdin bytes when the static `stdin` runs out
+ *  - clockNs()             replaces the wall clock (a deterministic run)
+ *  - randomBytes(buf)      replaces crypto.getRandomValues (a seeded run)
+ *  - keepOutput: false     stream only; a long-running program that prints
+ *                          every frame must not buffer it forever
+ *  - dotPreopen: true      also preopen "." (as fd 4, resolving against cwd).
+ *                          xcc's libc keeps its cwd as "." and only opens paths
+ *                          under a preopen, so without this fopen("data/x.txt")
+ *                          fails before WASI is ever asked
+ *
+ * @returns {{ imports: object, attach(memory): void, output(fd): string }}
  */
-export async function runWasi(module, { args = ['prog'], fs = new MemFs(), stdin = '', cwd = '/', env = null } = {}) {
+export function createWasi({
+  args = ['prog'], fs = new MemFs(), stdin = '', cwd = '/',
+  onOutput = null, readStdin = null, clockNs = null, randomBytes = null, keepOutput = true,
+  dotPreopen = false,
+} = {}) {
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
   let memory;
@@ -41,11 +60,12 @@ export async function runWasi(module, { args = ['prog'], fs = new MemFs(), stdin
   const bytes = () => new Uint8Array(memory.buffer);
   const str = (ptr, len) => decoder.decode(bytes().subarray(ptr, ptr + len));
   const out = { 1: [], 2: [] };
-  const stdinBytes = encoder.encode(stdin);
-  let stdinPos = 0;
+  let pendingStdin = encoder.encode(stdin);
 
   const fds = new Map();   // fd -> { path, data, pos, append, dir }
-  let nextFd = ROOT_FD + 1;
+  const DOT_FD = dotPreopen ? ROOT_FD + 1 : -1;
+  const preopens = new Map([[ROOT_FD, '/'], ...(dotPreopen ? [[DOT_FD, '.']] : [])]);
+  let nextFd = ROOT_FD + preopens.size;
   const argBytes = args.map((a) => encoder.encode(a + '\0'));
 
   const resolve = (dirfd, ptr, len) => {
@@ -75,14 +95,14 @@ export async function runWasi(module, { args = ['prog'], fs = new MemFs(), stdin
     environ_sizes_get(countPtr, sizePtr) { view().setUint32(countPtr, 0, true); view().setUint32(sizePtr, 0, true); return ERR.SUCCESS; },
     environ_get() { return ERR.SUCCESS; },
     fd_prestat_get(fd, ptr) {
-      if (fd !== ROOT_FD) return ERR.BADF;
+      if (!preopens.has(fd)) return ERR.BADF;
       view().setUint8(ptr, 0);
-      view().setUint32(ptr + 4, 1, true);
+      view().setUint32(ptr + 4, encoder.encode(preopens.get(fd)).length, true);
       return ERR.SUCCESS;
     },
     fd_prestat_dir_name(fd, ptr, len) {
-      if (fd !== ROOT_FD) return ERR.BADF;
-      bytes().set(encoder.encode('/').subarray(0, len), ptr);
+      if (!preopens.has(fd)) return ERR.BADF;
+      bytes().set(encoder.encode(preopens.get(fd)).subarray(0, len), ptr);
       return ERR.SUCCESS;
     },
     path_open(dirfd, _dirflags, pathPtr, pathLen, oflags, _rb, _ri, fdflags, fdPtr) {
@@ -111,8 +131,8 @@ export async function runWasi(module, { args = ['prog'], fs = new MemFs(), stdin
         const len = view().getUint32(iovs + i * 8 + 4, true);
         let chunk;
         if (fd === 0) {
-          chunk = stdinBytes.subarray(stdinPos, stdinPos + len);
-          stdinPos += chunk.length;
+          chunk = pendingStdin.subarray(0, len);
+          pendingStdin = pendingStdin.subarray(chunk.length);
         } else {
           const f = fds.get(fd);
           if (!f || f.dir) return ERR.BADF;
@@ -134,7 +154,8 @@ export async function runWasi(module, { args = ['prog'], fs = new MemFs(), stdin
         const len = view().getUint32(iovs + i * 8 + 4, true);
         const chunk = bytes().slice(ptr, ptr + len);
         if (fd === 1 || fd === 2) {
-          out[fd].push(chunk);
+          if (keepOutput) out[fd].push(chunk);
+          onOutput?.(fd, chunk);
         } else {
           const f = fds.get(fd);
           if (!f || f.dir) return ERR.BADF;
@@ -166,7 +187,7 @@ export async function runWasi(module, { args = ['prog'], fs = new MemFs(), stdin
     fd_close(fd) { fds.delete(fd); return ERR.SUCCESS; },
     fd_filestat_get(fd, ptr) {
       if (fd <= 2) { writeStat(ptr, FILETYPE.CHAR, 0); return ERR.SUCCESS; }
-      if (fd === ROOT_FD) { writeStat(ptr, FILETYPE.DIR, 0); return ERR.SUCCESS; }
+      if (preopens.has(fd)) { writeStat(ptr, FILETYPE.DIR, 0); return ERR.SUCCESS; }
       const f = fds.get(fd);
       if (!f) return ERR.BADF;
       writeStat(ptr, f.dir ? FILETYPE.DIR : FILETYPE.FILE, f.dir ? 0 : f.node.data.length);
@@ -185,22 +206,52 @@ export async function runWasi(module, { args = ['prog'], fs = new MemFs(), stdin
     },
     random_get(ptr, len) {
       const buf = bytes().subarray(ptr, ptr + len);
+      if (randomBytes) { randomBytes(buf); return ERR.SUCCESS; }
       for (let i = 0; i < len; i += 65536) globalThis.crypto.getRandomValues(buf.subarray(i, Math.min(len, i + 65536)));
       return ERR.SUCCESS;
     },
     clock_time_get(_id, _precision, timePtr) {
-      view().setBigUint64(timePtr, BigInt(Math.round(performance.now() * 1e6)), true);
+      view().setBigUint64(timePtr, BigInt(Math.round(clockNs ? Number(clockNs()) : performance.now() * 1e6)), true);
       return ERR.SUCCESS;
     },
     proc_exit(code) { throw new WasiExit(code); },
   };
 
+  if (readStdin) {
+    // Interactive stdin: when what is buffered runs out, wait for more. The
+    // import becomes async, so the host must wrap it in WebAssembly.Suspending.
+    const readNow = wasi.fd_read;
+    wasi.fd_read = async (fd, iovs, iovsLen, nreadPtr) => {
+      if (fd === 0 && pendingStdin.length === 0) {
+        const more = await readStdin(view().getUint32(iovs + 4, true));
+        pendingStdin = more instanceof Uint8Array ? more : encoder.encode(String(more ?? ''));
+      }
+      return readNow(fd, iovs, iovsLen, nreadPtr);
+    };
+  }
+
+  const join = (chunks) => decoder.decode(chunks.reduce((acc, c) => { const n = new Uint8Array(acc.length + c.length); n.set(acc); n.set(c, acc.length); return n; }, new Uint8Array(0)));
+  return {
+    imports: { wasi_snapshot_preview1: wasi },
+    attach(value) { memory = value; },
+    output: (fd) => join(out[fd] || []),
+  };
+}
+
+/**
+ * Run a WASI module to completion.
+ * @returns {{ exitCode: number|null, trap: Error|null, stdout: string, stderr: string }}
+ */
+export async function runWasi(module, { args = ['prog'], fs = new MemFs(), stdin = '', cwd = '/', env = null } = {}) {
+  const host = createWasi({ args, fs, stdin, cwd });
+  let memory;
   // `env(getMemory)` supplies extra imports (the C cells' nb_* functions); they
   // reach the module's memory through the getter once it exists.
-  const imports = { wasi_snapshot_preview1: wasi };
+  const imports = { ...host.imports };
   if (env) imports.env = env(() => memory);
   const instance = await WebAssembly.instantiate(module, imports);
   memory = instance.exports.memory;
+  host.attach(memory);
   // A crash (a WebAssembly trap, or an error thrown by an import) still hands
   // back what the program printed before it.
   let exitCode = 0;
@@ -211,6 +262,5 @@ export async function runWasi(module, { args = ['prog'], fs = new MemFs(), stdin
     if (error instanceof WasiExit) exitCode = error.code;
     else { exitCode = null; trap = error; }
   }
-  const join = (chunks) => decoder.decode(chunks.reduce((acc, c) => { const n = new Uint8Array(acc.length + c.length); n.set(acc); n.set(c, acc.length); return n; }, new Uint8Array(0)));
-  return { exitCode, trap, stdout: join(out[1]), stderr: join(out[2]) };
+  return { exitCode, trap, stdout: host.output(1), stderr: host.output(2) };
 }

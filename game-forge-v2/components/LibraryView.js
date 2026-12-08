@@ -300,7 +300,7 @@ export function LibraryView({
                     <i class="fas fa-code-branch"></i> variant
                   </span>`}
               <${RunCountBadge} prompt=${levelOf(p)} counts=${runCounts} onOpenRuns=${onOpenRuns} />
-              <${ProjectLibraryBadges} value=${p.libraries} />
+              <${ProjectLibraryBadges} value=${levelOf(p).libraries} />
               <span class="gf-stack">${p.targetStack}</span>
             </div>
             <h3>${levelOf(p).title}${levelOf(p) !== p && html` <span class="gf-inspired">inspired by ${p.title}</span>`}</h3>
@@ -770,7 +770,7 @@ function AddDialog({
                   <option value="web">Web game — playable in the preview</option>
                   <option value="python">Python</option>
                   <option value="rust">Rust</option>
-                  <option value="c">C</option>
+                  <option value="c">C game — compiled and playable in the preview</option>
                   <option value="cpp">C++</option>
                 </select>
               </label>

@@ -396,8 +396,10 @@ test('a failed Codex run cannot turn its last progress message into an answer', 
   await assert.rejects(() => streamChat({
     provider: providerFromId('cli-agent:codex'), modelId: 'gpt-6-astra', userPrompt: 'Build a range',
   }), /Agent idle timeout exceeded/);
-  assert.equal(lastRunBody.budgets.idleTimeoutSeconds, 900);
-  assert.equal(lastRunBody.budgets.maxAgentSeconds, 900);
+  // Chat calls ask for no time limit at all (call-limits.js). This mock bridge
+  // predates unlimited budgets, so "none" reaches it as the old maximums.
+  assert.equal(lastRunBody.budgets.idleTimeoutSeconds, 1800);
+  assert.equal(lastRunBody.budgets.maxAgentSeconds, 7200);
 });
 
 test('Claude quota errors are rejected even when the result contains text', async () => {

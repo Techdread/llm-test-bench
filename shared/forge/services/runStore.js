@@ -8,7 +8,7 @@
 // append-only rules live in exactly one place.
 
 import { ensureAppNamespace } from '../../services/data-root-manager.js';
-import { readableRunId, compareRunsNewestFirst } from './runNaming.js';
+import { readableRunId, compareRunsNewestFirst, runStartedAt } from './runNaming.js';
 
 export function createRunStore({ appId, defaultSlug = 'project', readableRunNames = false } = {}) {
     if (!appId) throw new Error('createRunStore needs an appId.');
@@ -110,6 +110,7 @@ export function createRunStore({ appId, defaultSlug = 'project', readableRunName
   async function writeValidation(runDir, report) {
     const serializable = { ...report };
     delete serializable.screenshot;
+    delete serializable.contactSheet;   // an image (Animation Forge 3D), saved as its own artifact
     const fh = await runDir.getFileHandle('validation.json', { create: true });
     const writer = await fh.createWritable();
     await writer.write(JSON.stringify(serializable, null, 2));
@@ -154,9 +155,20 @@ export function createRunStore({ appId, defaultSlug = 'project', readableRunName
       const projects = await root.getDirectoryHandle('projects');
       for await (const [slug, handle] of projects.entries()) {
         if (handle.kind !== 'directory') continue;
+        // Dates come from the run folder names (they carry the start stamp), so
+        // the game list can sort by latest activity without opening forge.json.
         let runs = 0;
-        for await (const [, r] of handle.entries()) if (r.kind === 'directory') runs++;
-        games.push({ slug, runs });
+        let latestAt = null;
+        let firstAt = null;
+        for await (const [runId, r] of handle.entries()) {
+          if (r.kind !== 'directory') continue;
+          runs++;
+          const at = runStartedAt({ runId });
+          if (!at) continue;
+          if (latestAt == null || at > latestAt) latestAt = at;
+          if (firstAt == null || at < firstAt) firstAt = at;
+        }
+        games.push({ slug, runs, latestAt, firstAt });
       }
     } catch { /* no projects yet */ }
     games.sort((a, b) => a.slug.localeCompare(b.slug));

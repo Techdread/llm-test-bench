@@ -361,6 +361,9 @@ body::before {
 }
 
 /* ── Showcase landing (shared/components/ShowcaseLanding.js) ── */
+/* Embedded on a HoloDeck face (?frame=holodeck): the piece only. */
+.showcase-framed .toolbar { display: none; }
+
 .showcase-landing {
   display: flex;
   flex-direction: column;
@@ -779,6 +782,14 @@ body::before {
   background: color-mix(in srgb, var(--danger) 10%, var(--bg-primary));
   color: var(--danger);
   font-size: 12px;
+}
+
+.wan-image-library-warning {
+  padding: 6px 18px;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+  color: var(--text-muted);
+  font-size: 11px;
 }
 
 .wan-image-library-body { flex: 1; min-height: 0; padding: 12px; }

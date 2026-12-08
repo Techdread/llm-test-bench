@@ -34,8 +34,11 @@ versions were kept.
    everything still works, but nothing survives closing the tab.
 3. **Studio** tab → give it 1–3 reference pictures, any of three ways:
    - drop them on the reference panel, or click it to browse;
-   - **Choose from WAN2GP** (also the WAN2GP button in the toolbar) — picks from
-     the images this hub's WAN2GP node has already generated;
+   - **Choose a generated image** (also **Images** in the toolbar) — picks from
+     every picture the hub's image apps have saved (Cute Animals, Game Art
+     Studio, Character Mesh Foundry, Identity Studio, Inpaint/Outpaint, Style
+     Atlas, Game Skin Studio, Amphibian & Reptile Explorer) plus the recent
+     history of both WAN2GP GPUs. Use **Source** to narrow it to one app or GPU;
    - send one in from another lab: Game Art Studio, Identity Studio, the
      Inpaint/Outpaint Canvas, Style Atlas and Composition Studio all offer
      **Send to Understory Studio** on an image. The sender's prompt is dropped
@@ -247,6 +250,31 @@ cancelled calls are kept — those are the ones worth reading.
 
 Responses are stored *before* parsing, so a malformed answer, a reasoning-only
 reply or a truncated response is still inspectable.
+
+## Catalogue
+
+The **Catalogue** tab holds a fixed set of six briefs, each a reference
+picture with set options: a field radio, a Norse longhouse, a raccoon, an
+astronaut, an insect creature and a plumed knight. They are the same in
+Understory Studio and Understory Studio v2, so you can compare models, and the
+two apps, on identical inputs.
+
+- Tick briefs and press **Run**. They run one after another with the model in
+  the toolbar. Nothing runs unless you press it.
+- **Pause** holds the run before its next model call (a call already running
+  finishes first); **Resume** carries on. **Stop**, here or in the toolbar,
+  ends the whole queue.
+- Each run builds a **new project**, named after the brief and the model, so
+  you can open it, inspect it and refine it like any other.
+- Every run is recorded in your data root under `catalogue-runs/` and never
+  overwritten, including failed and stopped ones. A run shows the model, the
+  date, whether its own review approved it, and how many of its checks are met.
+- Two checks are automatic: it built all five levels, and the model's own last
+  review approved it. That second one is the model judging itself, so read it
+  with care. The other three are yours: open a run and mark them **Met** or
+  **Not met**.
+- Each run also records which **design contract** built it: 1 for Understory
+  Studio, 2.1 for v2.
 
 ## Projects
 

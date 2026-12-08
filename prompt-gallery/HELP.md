@@ -143,6 +143,31 @@ The big green **Play** button at the top of Refine plays the page full window, s
   appear as well.
 - Archiving hides a generation from normal browsing without deleting its HTML
   or metadata. Open the Archived collection to restore it.
+- Opening a generation shows the page on its own, filling the window. The
+  buttons in the top-left corner are **Back** (or Esc), **Details**, which
+  slides in the sidebar with the rating, notes, prompt and actions (press **D**
+  to show or hide it), and **Full screen**, which fills the whole monitor.
+  The sidebar stays open or closed the next time, as you last left it.
+
+## Downloading generations as .html files
+
+- **Download** (in a generation's side panel, and the ⤓ icon on every variant
+  card) saves that page as one `.html` file **under a name you choose**, so you
+  can keep takes side by side or collect them in a folder. It offers
+  `subject_model_day.html` (`space-shooter_laguna-s-2_2026-11-13.html`); type
+  over it with any name. **Download** puts it in your Downloads folder.
+  **Save to folder…** lets you pick the folder, and next time the picker opens
+  in that same folder. The file is the generation's page exactly as saved, and
+  nothing in the gallery changes.
+- **Download ZIP** on a project saves every variant shown (archived ones too
+  when **Show archived** is on) as named `.html` files in one ZIP.
+- In **Runs**, an open run has **Download ZIP** for all its generations. In the
+  run list, tick runs and choose **ZIP (n)** to get them all in one ZIP.
+- Each ZIP has a `manifest.json` that lists every file's prompt, model,
+  generation id, gallery folder, batch run and rating, so a collection can be
+  traced back to where it came from. A healed generation is named
+  `…-healed_…`, and a second take from the same day gets `-2`, so no file
+  replaces another.
 
 ## Compare tab
 

@@ -29,6 +29,9 @@ export function createForgeKernel(adapter) {
     },
     async runModelBuild({
       task, revisionTask = '', imageAssets = false,
+      // Pictures that go with the task (data URLs), e.g. the frames a "Change this
+      // moment" points at. The first user message then carries them as image parts.
+      taskImages = [],
       // Any further per-run toggles an adapter understands (webSearch, and a
       // Forge's own switches) ride along in `runOptions` untouched.
       runOptions = {},
@@ -45,7 +48,9 @@ export function createForgeKernel(adapter) {
       const capabilities = [...new Set(adapter.capabilitiesForTask(task, options))];
       return runBuild({
         ...params,
-        task: `${adapter.buildTask(task)}${revisionTask ? `\n\n${revisionTask}` : ''}`,
+        task: taskImages.length
+          ? [{ type: 'text', text: `${adapter.buildTask(task)}${revisionTask ? `\n\n${revisionTask}` : ''}` }, ...taskImages.map(url => ({ type: 'image_url', image_url: { url } }))]
+          : `${adapter.buildTask(task)}${revisionTask ? `\n\n${revisionTask}` : ''}`,
         imageAssets,
         systemPrompt: adapter.systemPromptForTask(task, options),
         capabilities,
@@ -55,8 +60,13 @@ export function createForgeKernel(adapter) {
         ...(typeof adapter.previewInspector === 'function'
           ? { previewInspector: adapter.previewInspector }
           : {}),
+        // The task rides along so a runner can tell how this build is meant to
+        // run before the model has written its manifest.
         ...(typeof adapter.projectRunner === 'function'
-          ? { projectRunner: adapter.projectRunner }
+          ? { projectRunner: (dir, runnerOptions = {}) => adapter.projectRunner(dir, { ...runnerOptions, task }) }
+          : {}),
+        ...(typeof adapter.addonProvider === 'function'
+          ? { addonProvider: (dir, paths) => adapter.addonProvider(dir, paths, { task }) }
           : {}),
         ...(typeof adapter.completionEvidence === 'function'
           ? { completionEvidence: adapter.completionEvidence }

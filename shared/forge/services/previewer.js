@@ -1,3 +1,4 @@
+import { assetHookScript } from '../../services/html-export.js';
 // Multi-file web previewer — the shared Forge preview engine. Reads a built
 // project directory and boots it in an iframe without a server, by turning
 // every file into a blob URL and rewriting the entry HTML's relative
@@ -39,11 +40,15 @@ export function rewriteModuleSpecifiers(source, path, resolveUrl) {
     return url ? `${prefix}${quote}${url}${quote}${suffix}` : match;
   };
   return String(source || '')
-    // The clause before `from` is a BOUNDED negated class, not `(?:[^'"]|\n)*?`:
-    // that alternation matches every newline two ways, so an `export function`
-    // whose body contains no quote at all backtracks exponentially and hangs
-    // the thread for minutes. `[^'"]` already matches newlines.
-    .replace(/(\b(?:import|export)\s+(?:[^'"]{0,400}?\sfrom\s*)?)(['"])([^'"]+)\2()/g, rewrite)
+    // The clause before `from` is a negated class, not `(?:[^'"]|\n)*?`: that
+    // alternation matches every newline two ways, so an `export function` whose
+    // body contains no quote at all backtracks exponentially and hangs the
+    // thread for minutes. It also excludes `(` and `;`, which start a function
+    // body and end a statement, so a scan stops at once on `export function` —
+    // while an import list of any length still matches (three.js's own
+    // `import { …hundreds of names… } from './three.core.js'` is far over the
+    // 400 characters this used to allow, and stayed unrewritten).
+    .replace(/(\b(?:import|export)\s+(?:[^'"(;]{0,20000}?\sfrom\s*)?)(['"])([^'"]+)\2()/g, rewrite)
     .replace(/(\bimport\s*\(\s*)(['"])([^'"]+)\2(\s*\))/g, rewrite);
 }
 
@@ -144,6 +149,11 @@ export async function buildPreview(dirHandle, {
   // runs — VR Forge's emulated WebXR runtime and its probe (spec 334) — passes
   // the sources here rather than editing the project.
   bootstrap = [],
+  // externalUrlFor(path, file) → an absolute URL to load this file from instead
+  // of a blob, or null. The Three.js Forges point provisioned library files at
+  // their hub copies (three3d/vendoredUrls.js): native loading handles the
+  // circular imports a blob rewrite cannot.
+  externalUrlFor = null,
 } = {}) {
   // A caller that already walked the tree (to compare signatures) passes it in
   // rather than paying for a second walk.
@@ -167,9 +177,13 @@ export async function buildPreview(dirHandle, {
   }
 
   // Blob URL for a project file, rewriting CSS url()s inside CSS files.
+  const external = path => (externalUrlFor && files.has(path) ? externalUrlFor(path, files.get(path)) : null);
+
   function urlForFile(path) {
     if (blobCache.has(path)) return blobCache.get(path);
     if (!files.has(path)) return null;
+    const outside = external(path);
+    if (outside) { blobCache.set(path, outside); return outside; }
     const e = ext(path);
     const type = MIME[e] || 'application/octet-stream';
     let url;
@@ -202,10 +216,14 @@ export async function buildPreview(dirHandle, {
 
   function urlForModule(path) {
     if (moduleCache.has(path)) return moduleCache.get(path);
+    const outside = external(path);
+    if (outside) { moduleCache.set(path, outside); return outside; }
     if (moduleStack.has(path)) {
       throw new Error(`Cyclic ES-module preview graph at ${path}; serve the exported project locally.`);
     }
-    if (!files.has(path) || !textOf.has(path)) return urlForFile(path);
+    // JSON modules (import x from './a.json' with { type: 'json' }) must be served
+    // as JSON, not as rewritten JavaScript.
+    if (!files.has(path) || !textOf.has(path) || ext(path) === 'json') return urlForFile(path);
     moduleStack.add(path);
     try {
       const source = rewriteModuleSource(textOf.get(path), path);
@@ -238,6 +256,20 @@ export async function buildPreview(dirHandle, {
     const el = doc.createElement('script');
     el.src = mkUrl(new Blob([source], { type: 'text/javascript' }));
     (doc.head || doc.documentElement).prepend(el);
+  }
+
+  // Runtime loads with relative URLs — fetch('./config/look.json'), XHR, an
+  // Image or Audio src — have no folder to resolve against on a blob: page and
+  // throw. The one-page export's asset hook maps project paths to their preview
+  // URLs, so they behave as they would on a served page. Runs before any project
+  // script (but after the bootstraps above, which go first).
+  {
+    const assets = {};
+    for (const p of paths) { if (p !== entry) { const u = urlForFile(p); if (u) assets[p] = u; } }
+    const el = doc.createElement('script');
+    el.src = mkUrl(new Blob([assetHookScript({ assets, entryDir: dirOf(entry) })], { type: 'text/javascript' }));
+    const firstProjectScript = [...doc.querySelectorAll('script')].find(script => !script.src?.startsWith('blob:'));
+    if (firstProjectScript) firstProjectScript.before(el); else (doc.head || doc.documentElement).append(el);
   }
 
   // Import maps: a bare specifier is resolved against the map, so unless the
@@ -280,7 +312,7 @@ export async function buildPreview(dirHandle, {
 
 function dirOf(path) { const i = path.lastIndexOf('/'); return i < 0 ? '' : path.slice(0, i); }
 
-function diagnosticBootstrap(token) {
+export function diagnosticBootstrap(token) {
   const safeToken = JSON.stringify(String(token));
   return `(() => {
     const token = ${safeToken};

@@ -10,6 +10,7 @@ const ADD_KINDS = [
   { kind: 'js', label: 'JS', icon: 'fa-code' },
   { kind: 'py', label: 'Py', icon: 'fa-brands fa-python' },
   { kind: 'c', label: 'C', icon: 'fa-code' },
+  { kind: 'cpp', label: 'C++', icon: 'fa-code' },
   { kind: 'rust', label: 'Rust', icon: 'fa-code' },
   { kind: 'lua', label: 'Lua', icon: 'fa-moon' },
   { kind: 'sql', label: 'SQL', icon: 'fa-database' },
@@ -38,6 +39,10 @@ export function CellList({
   cells,
   runningCellId,
   fixingCellId,
+  isExplaining = () => false,
+  isStoppingExplain = () => false,
+  onStopExplain,
+  onStopFix,
   theme,
   onInsertAt,
   onUpdateCell,
@@ -65,6 +70,10 @@ export function CellList({
           isRunning=${runningCellId === cell.id}
           isFixing=${fixingCellId === cell.id}
           aiFixBusy=${!!fixingCellId}
+          isExplaining=${isExplaining(cell.id)}
+          isStoppingExplain=${isStoppingExplain(cell.id)}
+          onStopExplain=${() => onStopExplain?.(cell.id)}
+          onStopFix=${onStopFix}
           onSourceChange=${(src) => onUpdateCell(cell.id, { source: src })}
           onKindChange=${(kind) => onUpdateCell(cell.id, { kind, outputs: [], error: null, outputCleared: false })}
           onRun=${() => onRunCell(cell.id)}

@@ -12,6 +12,7 @@ const KINDS = [
   { value: 'js', label: 'JavaScript' },
   { value: 'py', label: 'Python' },
   { value: 'c', label: 'C' },
+  { value: 'cpp', label: 'C++' },
   { value: 'rust', label: 'Rust' },
   { value: 'lua', label: 'Lua' },
   { value: 'sql', label: 'SQL' },
@@ -39,6 +40,7 @@ export function GenerateDialog({
   searchStatus,
   isAgent = false,
     agentRun,
+    modelRun,
 }) {
   // The web edition has no search proxy (serve.py), so the option is not offered.
   const searchOffered = !isWebEdition();
@@ -46,6 +48,8 @@ export function GenerateDialog({
   const [kind, setKind] = useState(initialKind || 'py');
   const [prompt, setPrompt] = useState(initialPrompt || '');
   const [useWebSearch, setUseWebSearch] = useState(!!initialUseWebSearch && braveAvailable);
+  // Generation has no time limit, so Stop is shown for either backend.
+  const stopRun = agentRun?.running ? agentRun : modelRun?.running ? modelRun : null;
   useDialogDismiss(onClose, { disabled: busy });
   return html`
     <div class="modal-overlay">
@@ -110,10 +114,10 @@ export function GenerateDialog({
               <i class="fa-solid fa-link-slash"></i> Forget prompt
             </button>
           `}
-          ${agentRun?.running
+          ${stopRun
             ? html`
-              <button class="btn" onClick=${agentRun.cancel} disabled=${agentRun.cancelling}>
-                <i class="fa-solid fa-stop"></i> ${agentRun.cancelling ? 'Stopping…' : 'Stop'}
+              <button class="btn" onClick=${stopRun.cancel} disabled=${stopRun.cancelling}>
+                <i class="fa-solid fa-stop"></i> ${stopRun.cancelling ? 'Stopping…' : 'Stop'}
               </button>`
             : html`<button class="btn" onClick=${onClose} disabled=${busy}>Cancel</button>`}
           ${hasSavedPrompt && html`

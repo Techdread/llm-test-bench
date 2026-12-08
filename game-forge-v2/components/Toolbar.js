@@ -8,12 +8,13 @@ export function Toolbar({
   models, providerId, modelId, modelsLoading, onProviderSettings,
   backend, agentId, agentModelId, onExecutorChange,
   hasApiKey, onApiKeyClick,
-  view, onViewChange, directoryName, onPickDirectory, onBatch,
+  view, onViewChange, directoryName, onPickDirectory, onBatch, batchBadge = null,
   recordingProps,
 }) {
-  const tab = (id, label, icon) => html`
+  const tab = (id, label, icon, badge = null) => html`
     <button class=${`gf-tab ${view === id ? 'active' : ''}`} onClick=${() => onViewChange(id)}>
       <i class=${`fas ${icon}`}></i> ${label}
+      ${badge && html`<span class=${`gf-tab-badge gf-tab-badge-${badge.kind}`} data-testid="batch-tab-badge">${badge.text}</span>`}
     </button>`;
 
   return html`
@@ -28,6 +29,7 @@ export function Toolbar({
           ${tab('build', 'Build', 'fa-hammer')}
           ${tab('runs', 'Runs', 'fa-clock-rotate-left')}
           ${tab('matrix', 'Matrix', 'fa-table-cells')}
+          ${tab('batches', 'Batches', 'fa-layer-group', batchBadge)}
         </div>
       </div>
       <div class="gf-toolbar-right">
@@ -64,7 +66,7 @@ export function Toolbar({
             onSettingsClick=${onProviderSettings}
           />
         </div>
-        <button class="gf-btn" title="Batch build — run an in-app model or CLI agent over many games" onClick=${onBatch}>
+        <button class="gf-btn" data-testid="new-batch" title="New batch build — run an in-app model or CLI agent over many games (review them in Batches)" onClick=${onBatch}>
           <i class="fas fa-layer-group"></i> Batch
         </button>
         <${RecordVideoButton} ...${recordingProps} />

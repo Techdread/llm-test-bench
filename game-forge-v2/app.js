@@ -6,9 +6,16 @@ import { LibraryView } from './components/LibraryView.js';
 import { BuildView } from './components/BuildView.js';
 import { IterationDialog } from './components/IterationDialog.js';
 import { revisionBrief } from './services/improvements.js';
+import { normalizeBuildOptions } from '../shared/forge/services/cgame/emgame/options.js';
+import { runBuildOptions } from './services/buildOptions.js';
 import { RunsView } from './components/RunsView.js';
+import { TerminalDialog } from './components/TerminalDialog.js';
+import { getSessionRecord, getTranscript as getTerminalTranscript } from '../shared/services/agentTerminalClient.js';
 import { MatrixView } from './components/MatrixView.js';
 import { BatchDialog } from './components/BatchDialog.js';
+import { BatchesView } from './components/BatchesView.js';
+import { useBatchController } from './components/useBatchController.js';
+import { summarizeBatch } from './services/batchPlan.js';
 import { ApiKeyDialog } from './components/ApiKeyDialog.js';
 import { HelpDialog } from '../shared/components/HelpDialog.js';
 import { useExecutorSelection } from '../shared/forge/components/useExecutorSelection.js';
@@ -22,14 +29,13 @@ import {
   runAgent, setAgentRunPaused,
 } from './services/agentBackend.js';
 import { readProjectTree } from './services/previewer.js';
-import { runBatch } from './services/batchRunner.js';
 import {
   createRun, writeMeta, patchMeta, writeTrace, readTrace, createTraceAppender,
   getRunHandles, readMeta, updateMeta, writeValidation, writeRunArtifact,
 } from './services/runStore.js';
 import { loadBudgets, normalizeBudgets, saveBudgets } from './services/budgets.js';
 import {
-  copyProject, iterationTask, projectManifest,
+  copyProject, iterationTask, projectManifest, writeProjectFile,
 } from './services/projectWorkbench.js';
 import {
   provisionProjectLibraries, withProjectLibraryBudget,
@@ -139,12 +145,21 @@ function App() {
     try { return JSON.parse(localStorage.getItem('game-forge-v2-agent-models') || '{}'); } catch { return {}; }
   });
   const [imageAssets, setImageAssets] = useState(() => localStorage.getItem('game-forge-v2-image-assets') === 'true');
+  // Level editor + (C games) graphics API and UI library. Applied to every new
+  // run; a revision keeps its source run's graphics/UI (its code is written for them).
+  const [buildOptions, setBuildOptionsState] = useState(() => {
+    try { return normalizeBuildOptions(JSON.parse(localStorage.getItem('game-forge-v2-build-options') || '{}')); } catch { return normalizeBuildOptions({}); }
+  });
+  const setBuildOptions = useCallback(next => setBuildOptionsState(normalizeBuildOptions(next)), []);
   const [agentEvents, setAgentEvents] = useState([]);
   // The tokens of the block the agent is composing right now. Deliberately not
   // part of agentEvents: it is provisional, is superseded by the event that
   // carries the finished block, and never reaches the persisted trace.
   const [agentLive, setAgentLive] = useState(null);
   const [iterationRequest, setIterationRequest] = useState(null);
+  // A copy opened in Agent Terminal: { runDir, runId, gameSlug, projectHandle, projectDir, stack, budgets, libraries, title }.
+  const [terminalRun, setTerminalRun] = useState(null);
+  const [terminalOpen, setTerminalOpen] = useState(false);
   const [improvement, setImprovement] = useState(null);
   const [activeRunCount, setActiveRunCount] = useState(0);
   // Pause belongs to the run on screen: 'running' | 'pausing' | 'paused', plus
@@ -184,6 +199,7 @@ function App() {
   useEffect(() => { localStorage.setItem('game-forge-v2-agent', agentId); }, [agentId]);
   useEffect(() => { localStorage.setItem('game-forge-v2-agent-models', JSON.stringify(agentModels)); }, [agentModels]);
   useEffect(() => { localStorage.setItem('game-forge-v2-image-assets', String(imageAssets)); }, [imageAssets]);
+  useEffect(() => { localStorage.setItem('game-forge-v2-build-options', JSON.stringify(buildOptions)); }, [buildOptions]);
 
   // Recover a run whose agent outlived a reload. The bridge stream resumes after
   // the JSONL event count already on disk, so activity is neither lost nor
@@ -206,6 +222,8 @@ function App() {
         try {
           const handles = await getRunHandles(match.gameSlug, match.runId);
           const meta = await readMeta(handles.runDir);
+          // A batch's run belongs to its batch: Resume in Batches re-attaches it.
+          if (meta?.batch) continue;
           // An active bridge process is authoritative. This also repairs runs
           // incorrectly marked failed by the pre-fix V2 stream regression while
           // their agent was still writing in the background.
@@ -351,11 +369,11 @@ function App() {
     return () => { disposed = true; };
   }, [hasRoot]);
 
-  // Batch state
+  // Batch state — saved batches + the one live runner (survives view changes).
   const [runsFocus, setRunsFocus] = useState(null);
   const [showBatch, setShowBatch] = useState(false);
-  const [batch, setBatch] = useState({ running: false, index: 0, total: 0, current: null, results: [], totals: null });
-  const batchAbortRef = useRef(null);
+  const [batchFocus, setBatchFocus] = useState(null);
+  const batchController = useBatchController({ hasRoot });
 
   const handleBuildFromLibrary = useCallback((prompt) => {
     runCoordinatorRef.current.detachCurrent();
@@ -407,6 +425,67 @@ function App() {
     setView('build');
   }, [backend]);
 
+  // When the copy's terminal session ends (watched here, so closing the dialog
+  // doesn't lose it), check the copy and record which session changed it.
+  const checkTerminalCopy = useCallback(async (t, rec) => {
+    // The transcript is read from the agent's own log on demand (it may not be saved yet).
+    const tr = await getTerminalTranscript(rec.id, { summary: true }).catch(() => null);
+    if (tr?.found) rec = { ...rec, transcript: { summary: tr.summary } };
+    const meta = { sessionId: rec.id, agent: rec.agent, model: rec.model || null, exitCode: rec.exitCode ?? null,
+      endedAt: rec.endedAt || new Date().toISOString(),
+      transcript: rec.transcript?.summary ? {
+        tokens: rec.transcript.summary.tokens, toolCalls: rec.transcript.summary.toolCalls,
+        files: (rec.transcript.summary.files || []).map(f => f.path), models: rec.transcript.summary.models,
+      } : null };
+    await writeRunArtifact(t.runDir, 'agent-terminal.json', JSON.stringify(meta, null, 2));
+    await patchMeta(t.runDir, { terminal: meta, status: 'validating', validationStartedAt: new Date().toISOString() });
+    const report = await FORGE.validate({
+      projectHandle: t.projectHandle, projectDir: t.projectDir, stack: t.stack, budgets: t.budgets,
+      libraries: t.libraries, stopReason: 'done',
+    }).catch(error => ({
+      schemaVersion: 1, kind: 'validator', checkedAt: new Date().toISOString(),
+      status: 'failed', issues: [{ severity: 'error', code: 'validator_crash', message: error.message }], screenshot: null,
+    }));
+    await writeValidation(t.runDir, report);
+    if (report.screenshot) await writeRunArtifact(t.runDir, 'preview.png', report.screenshot);
+    await patchMeta(t.runDir, {
+      status: report.status,
+      validation: {
+        status: report.status, checkedAt: report.checkedAt, issueCount: report.issues.length,
+        errorCount: report.issues.filter(issue => issue.severity === 'error').length,
+        warningCount: report.issues.filter(issue => issue.severity === 'warning').length,
+        screenshot: !!report.screenshot,
+      },
+      validationFinishedAt: new Date().toISOString(),
+    });
+    if (currentRunRef.current?.runId === t.runId || !currentRunRef.current) {
+      setProjectHandle(t.projectHandle);
+      setValidation({ ...report, screenshot: undefined, screenshotCaptured: !!report.screenshot });
+      setLifecycleStatus(report.status);
+      setPreviewNonce(value => value + 1);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!terminalRun?.sessionId) return undefined;
+    let gone = false, timer;
+    const poll = async () => {
+      try {
+        const rec = await getSessionRecord(terminalRun.sessionId);
+        if (gone) return;
+        if (!rec.live && rec.state !== 'starting') {
+          const t = terminalRun;
+          setTerminalRun(null);
+          await checkTerminalCopy(t, rec);
+          return;
+        }
+      } catch { /* the hub may be restarting: keep watching */ }
+      if (!gone) timer = setTimeout(poll, 4000);
+    };
+    poll();
+    return () => { gone = true; clearTimeout(timer); };
+  }, [terminalRun?.sessionId, checkTerminalCopy]);
+
   const handleRun = useCallback(async () => {
     if (!game) return;
     const iteration = iterationOverrideRef.current || iterationRequest;
@@ -419,7 +498,7 @@ function App() {
       setProjectHandle, setPreviewNonce, setRating, setAgentEvents, setAgentLive,
       setIterationRequest, setCanPause,
     } = bindRunSetters(lease, runUiSettersRef.current);
-    const runGame = revisionBrief(game, iteration);
+    const runGame = { ...revisionBrief(game, iteration), buildOptions: runBuildOptions(buildOptions, iteration) };
     const gameSlug = promptGameSlug(runGame);
     const runBudgets = withProjectLibraryBudget(
       normalizeBudgets({ ...budgets, maxTurns }),
@@ -465,6 +544,8 @@ function App() {
         const parent = iteration.sources[0];
         const parentHandles = await getRunHandles(parent.gameSlug || gameSlug, parent.runId);
         copied = await copyProject(parentHandles.projectHandle, run.projectHandle);
+        // Edits made outside a model (the Sound panel) land in the copy, never in the parent run.
+        for (const [path, text] of iteration.overrides || []) await writeProjectFile(run.projectHandle, path, text);
         let referenceContext = '';
         if (iteration.kind === 'merge' && iteration.sources[1]) {
           const other = iteration.sources[1];
@@ -620,6 +701,21 @@ function App() {
         status: 'stopped', stopReason: 'forked', telemetry: forkTelemetry,
         generationStoppedAt: new Date().toISOString(),
       });
+      if (iteration.openTerminal) {
+        // Checked when the terminal session ends, so the copy's only validation
+        // describes what was actually changed in it.
+        await patchMeta(run.runDir, { terminal: { requestedAt: new Date().toISOString() } });
+        setTerminalRun({
+          runDir: run.runDir, runId: run.runId, gameSlug, projectHandle: run.projectHandle, projectDir,
+          stack: runGame.targetStack || 'web', budgets: runBudgets, libraries: runGame.libraries,
+          title: runGame.title || gameSlug, sessionId: null,
+        });
+        setTerminalOpen(true);
+        setRunning(false);
+        setIterationRequest(null);
+        lease.finish();
+        return;
+      }
       setLifecycleStatus('validating');
       await patchMeta(run.runDir, { status: 'validating', validationStartedAt: new Date().toISOString() });
       const report = await FORGE.validate({
@@ -939,7 +1035,7 @@ function App() {
     setRunning(false);
     setIterationRequest(null);
     lease.finish();
-  }, [game, backend, agentId, agentModel, modelId, providerId, allModels, maxTurns, imageAssets, budgets, iterationRequest]);
+  }, [game, backend, agentId, agentModel, modelId, providerId, allModels, maxTurns, imageAssets, buildOptions, budgets, iterationRequest]);
 
   /**
    * Heal the run on screen: copy its project into a fresh run and hand the
@@ -1007,47 +1103,29 @@ function App() {
   }, []);
 
   const handleStartBatch = useCallback(async (config) => {
-    if (config.backend !== 'agent' && !modelId) return;
-    const modelObj = allModels.find(m => m.providerId === providerId && m.modelId === modelId);
-    const modelName = modelObj?.name || modelId;
-    const ac = new AbortController();
-    batchAbortRef.current = ac;
-    setBatch({ running: true, index: 0, total: config.games.length, current: config.games[0] || null, results: [], totals: null });
+    const batchId = await batchController.start({
+      ...config,
+      budgets: normalizeBudgets({ ...budgets, maxTurns: config.options.maxTurns }),
+    });
+    setShowBatch(false);
+    setBatchFocus(batchId);
+    setView('batches');
+  }, [batchController.start, budgets]);
 
-    try {
-      const totals = await runBatch({
-        games: config.games,
-        backend: config.backend,
-        providerId, modelId, modelName,
-        agentId: config.agentId,
-        agentModel: config.agentModel,
-        maxTurns: config.maxTurns, skipExisting: config.skipExisting, delayMs: config.delayMs,
-        budgets: normalizeBudgets({ ...budgets, maxTurns: config.maxTurns }),
-        abortSignal: ac.signal,
-        onProgress: (ev) => {
-          if (ev.phase === 'start') setBatch(b => ({ ...b, index: ev.index, current: ev.game }));
-          else if (ev.phase === 'end') setBatch(b => ({
-            ...b,
-            results: [...b.results.filter(r => r.title !== ev.game.title), { title: ev.game.title, ...ev.result }],
-          }));
-        },
-      });
-      setBatch(b => ({ ...b, running: false, current: null, totals }));
-    } catch (error) {
-      setBatch(b => ({
-        ...b, running: false, current: null,
-        totals: { built: 0, failed: config.games.length, skipped: 0, cancelled: 0 },
-        results: config.games.map(game => ({ title: game.title, status: 'error', error: error.message })),
-      }));
-    } finally {
-      batchAbortRef.current = null;
-    }
-  }, [modelId, providerId, allModels, budgets]);
+  const openBatch = useCallback(() => setShowBatch(true), []);
 
-  const openBatch = useCallback(() => {
-    setBatch({ running: false, index: 0, total: 0, current: null, results: [], totals: null });
-    setShowBatch(true);
-  }, []);
+  // The tab title carries a running / paused batch, so a long batch can be
+  // checked at a glance from another tab.
+  useEffect(() => {
+    const base = 'Game Forge V2';
+    const live = batchController.running
+      || batchController.batches.find(item => item.status === 'paused' && ['limit', 'breaker'].includes(item.pause?.reason));
+    if (!live) { document.title = base; return; }
+    const s = summarizeBatch(live);
+    document.title = live.status === 'running'
+      ? `▶ ${s.finished}/${s.total} · ${base}`
+      : `⏸ limit · ${s.finished}/${s.total} · ${base}`;
+  }, [batchController.running, batchController.batches]);
 
   const coachPolicy = { providerId, modelId };
 
@@ -1081,6 +1159,10 @@ function App() {
       view=${view} onViewChange=${setView}
       directoryName=${rootName} onPickDirectory=${pickDirectory}
       onBatch=${openBatch}
+      batchBadge=${batchController.running
+        ? { kind: 'running', text: `${summarizeBatch(batchController.running).finished}/${batchController.running.items.length}` }
+        : batchController.batches.some(item => item.status === 'paused' && ['limit', 'breaker'].includes(item.pause?.reason))
+          ? { kind: 'limit', text: 'limit' } : null}
       recordingProps=${{
         appId: APP_ID,
         appTitle: 'Game Forge V2',
@@ -1126,6 +1208,7 @@ function App() {
           pauseState=${pauseState} pauseContext=${pauseContext} canPause=${canPause}
           onPause=${handlePause} onResume=${handleResume}
           imageAssets=${imageAssets} onImageAssets=${setImageAssets}
+          buildOptions=${buildOptions} onBuildOptions=${setBuildOptions}
           projectHandle=${projectHandle} previewNonce=${previewNonce}
           rating=${rating} onRate=${handleRate}
           coachPolicy=${coachPolicy} onOpenSettings=${() => setShowProviderSettings(true)} hasRoot=${hasRoot}
@@ -1143,10 +1226,21 @@ function App() {
             setBudgets(saved);
             setMaxTurns(saved.maxTurns);
           }} />`}
+      ${terminalRun && terminalOpen && html`<${TerminalDialog} projectDir=${terminalRun.projectDir} title=${terminalRun.title}
+        onStarted=${(session) => setTerminalRun(t => (t ? { ...t, sessionId: session.id } : t))}
+        onClose=${() => setTerminalOpen(false)} />`}
+      ${terminalRun && !terminalOpen && html`
+        <button class="gf-btn gf-terminal-reopen" onClick=${() => setTerminalOpen(true)} title="The copy's terminal (its session may still be running)">
+          <i class="fas fa-terminal"></i> Terminal: ${terminalRun.title}</button>`}
       ${view === 'runs' && html`<${RunsView} domainAdapter=${DOMAIN_ADAPTER} onIterate=${handlePrepareIteration}
         suggestionOptions=${{ backend, agentId, agentModel, providerId, modelId }}
         focusGameSlug=${runsFocus} onFocusHandled=${() => setRunsFocus(null)} />`}
       ${view === 'matrix' && html`<${MatrixView} domainAdapter=${DOMAIN_ADAPTER} onBuild=${handleBuildFromLibrary} />`}
+      ${view === 'batches' && html`<${BatchesView}
+        controller=${batchController}
+        focusBatchId=${batchFocus}
+        onNewBatch=${openBatch}
+        onOpenRun=${(slug, runId) => { setRunsFocus({ slug, runId }); setView('runs'); }} />`}
     </div>
     ${improvement && html`<${IterationDialog}
       kind="improve" sources=${improvement.sources} validation=${improvement.validation}
@@ -1164,13 +1258,12 @@ function App() {
       <${BatchDialog}
         modelName=${allModels.find(m => m.providerId === providerId && m.modelId === modelId)?.name}
         modelId=${modelId}
+        providerId=${providerId}
         initialBackend=${backend}
         initialAgentId=${agentId}
         initialAgentModel=${agentModel}
-        running=${batch.running} index=${batch.index} total=${batch.total}
-        current=${batch.current} results=${batch.results} totals=${batch.totals}
+        busy=${!!batchController.runningId}
         onStart=${handleStartBatch}
-        onCancel=${() => batchAbortRef.current?.abort()}
         onClose=${() => setShowBatch(false)} />`}
     ${showApiKey && html`
       <${ApiKeyDialog}

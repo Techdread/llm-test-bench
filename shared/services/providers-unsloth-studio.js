@@ -3,12 +3,14 @@
 // LM Studio setups it normally requires a bearer token.
 
 import { localNetworkFetch } from './local-network.js';
+import { NO_TIME_LIMIT, limitMs, timeoutSignal } from './call-limits.js';
 
 export const PROVIDER_TYPE = 'unsloth-studio';
 
 const DEFAULT_TIMEOUT = 30000;
-const DEFAULT_GENERATION_TIMEOUT = 10 * 60 * 1000;
-const DEFAULT_STREAM_INACTIVITY_TIMEOUT = 5 * 60 * 1000;
+// No time limit on a generation unless the provider's settings set one (see call-limits.js).
+const DEFAULT_GENERATION_TIMEOUT = NO_TIME_LIMIT;
+const DEFAULT_STREAM_INACTIVITY_TIMEOUT = NO_TIME_LIMIT;
 const KEY_PREFIX = 'devtools-hub-unsloth-studio-key:';
 
 function storage() {
@@ -195,12 +197,12 @@ export async function completeChat({ provider, modelId, systemPrompt, userPrompt
 
 export async function chatCompletion({ provider, modelId, messages, tools }) {
   const baseUrl = normalizeBaseUrl(provider.baseUrl);
-  const timeout = provider.generationTimeoutMs || DEFAULT_GENERATION_TIMEOUT;
+  const timeout = limitMs(provider.generationTimeoutMs, DEFAULT_GENERATION_TIMEOUT);
   const res = await localNetworkFetch(`${baseUrl}/v1/chat/completions`, {
     method: 'POST',
     headers: authHeaders(provider, { 'Content-Type': 'application/json' }),
     body: JSON.stringify(chatBody({ modelId, messages, tools, stream: false })),
-    signal: AbortSignal.timeout(timeout),
+    signal: timeoutSignal(timeout),
   });
 
   if (!res.ok) {
@@ -211,13 +213,14 @@ export async function chatCompletion({ provider, modelId, messages, tools }) {
 
 export async function streamChatCompletion({ provider, modelId, messages, tools, onChunk, returnResponse = false, signal }) {
   const baseUrl = normalizeBaseUrl(provider.baseUrl);
-  const streamTimeout = provider.streamTimeoutMs || DEFAULT_STREAM_INACTIVITY_TIMEOUT;
+  const streamTimeout = limitMs(provider.streamTimeoutMs, DEFAULT_STREAM_INACTIVITY_TIMEOUT);
   const controller = new AbortController();
   let inactivityTimer = null;
   let externalAbortHandler = null;
 
   function resetInactivityTimer() {
     if (inactivityTimer) clearTimeout(inactivityTimer);
+    if (!streamTimeout) return;
     inactivityTimer = setTimeout(() => {
       controller.abort(new DOMException('Unsloth Studio stream inactivity timeout', 'TimeoutError'));
     }, streamTimeout);

@@ -288,3 +288,47 @@ body {
 }
 .us-projects-head h2 { margin: 0; font-size: 18px; }
 .us-projects > h2 { margin: 0 0 6px; font-size: 18px; }
+
+/* ── Catalogue tab (shared with the other Understory app) ── */
+.us-catalogue { padding: 18px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 12px; }
+.us-cat-header { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
+.us-cat-header h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 18px; }
+.us-cat-header .us-note { max-width: 760px; }
+.us-cat-controls { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.us-cat-model-label { font-size: 12px; color: var(--text-secondary); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.us-cat-warning, .us-cat-progress {
+  padding: 8px 12px; border-radius: 6px; font-size: 13px;
+  border: 1px solid var(--border); background: var(--bg-secondary);
+}
+.us-cat-warning { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); color: var(--danger); }
+.us-cat-progress { display: flex; align-items: center; gap: 8px; }
+.us-cat-list { display: flex; flex-direction: column; gap: 10px; }
+.us-cat-brief { border: 1px solid var(--border); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.us-cat-pick { display: flex; gap: 10px; align-items: center; cursor: pointer; }
+.us-cat-pick img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); }
+.us-cat-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.us-cat-title span { font-size: 12px; color: var(--text-secondary); }
+.us-cat-title em { font-size: 12px; color: var(--text-muted); font-style: normal; }
+.us-cat-runs { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 26px; }
+.us-cat-run {
+  display: flex; flex-direction: column; gap: 2px; min-width: 150px; max-width: 220px; text-align: left;
+  border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; cursor: pointer;
+  background: var(--bg-secondary); color: var(--text-primary); font-size: 12px;
+}
+.us-cat-run.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.us-cat-run-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.us-cat-model { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.us-cat-run-meta { color: var(--text-secondary); font-size: 11px; }
+.us-cat-complete .fa-circle-check { color: var(--success, #16a34a); }
+.us-cat-failed .fa-circle-xmark { color: var(--danger); }
+.us-cat-stopped .fa-circle-stop, .us-cat-interrupted .fa-circle-question { color: var(--text-muted); }
+.us-cat-detail { margin-left: 26px; border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.us-cat-detail-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+.us-cat-detail-head span { color: var(--text-secondary); font-size: 12px; }
+.us-cat-checks { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.us-cat-checks li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.us-cat-checks li.met .us-cat-check-how { color: var(--success, #16a34a); }
+.us-cat-checks li.unmet .us-cat-check-how { color: var(--danger); }
+.us-cat-check-text { flex: 1 1 340px; }
+.us-cat-check-how { color: var(--text-muted); flex: 1 1 260px; }
+.us-cat-check-marks { display: flex; gap: 4px; }

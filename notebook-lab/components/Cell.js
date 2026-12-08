@@ -23,7 +23,7 @@ async function ensureMarked() {
 }
 
 const KIND_OPTIONS = [
-  ['md', 'Markdown'], ['js', 'JavaScript'], ['py', 'Python'], ['c', 'C'], ['rust', 'Rust'],
+  ['md', 'Markdown'], ['js', 'JavaScript'], ['py', 'Python'], ['c', 'C'], ['cpp', 'C++'], ['rust', 'Rust'],
   ['lua', 'Lua'], ['sql', 'SQL'], ['java', 'Java'], ['go', 'Go'], ['scala', 'Scala'], ['clojure', 'Clojure'],
   ['html', 'HTML'], ['ui', 'UI Controls'], ['chart', 'Chart (Vega)'],
 ];
@@ -33,6 +33,7 @@ const KIND_LABELS = {
   js: 'JavaScript',
   py: 'Python',
   c: 'C',
+  cpp: 'C++',
   rust: 'Rust',
   lua: 'Lua',
   sql: 'SQL',
@@ -81,6 +82,10 @@ export function Cell({
   isRunning,
   isFixing,
   aiFixBusy,
+  isExplaining,
+  isStoppingExplain,
+  onStopExplain,
+  onStopFix,
   onSourceChange,
   onKindChange,
   onRun,
@@ -124,7 +129,7 @@ export function Cell({
     }
   }, [cell.kind]);
 
-  const canRun = cell.kind === 'js' || cell.kind === 'py' || cell.kind === 'c' || cell.kind === 'rust' || cell.kind === 'lua' || cell.kind === 'sql' || cell.kind === 'java' || cell.kind === 'go' || cell.kind === 'scala' || cell.kind === 'clojure' || cell.kind === 'md';
+  const canRun = cell.kind === 'js' || cell.kind === 'py' || cell.kind === 'c' || cell.kind === 'cpp' || cell.kind === 'rust' || cell.kind === 'lua' || cell.kind === 'sql' || cell.kind === 'java' || cell.kind === 'go' || cell.kind === 'scala' || cell.kind === 'clojure' || cell.kind === 'md';
   // Cells that keep a separate output can hide the source editor while leaving
   // the result on screen — offered for the visual kinds and for JS/Python
   // (which often draw to a canvas or return a chart).
@@ -224,15 +229,15 @@ export function Cell({
           <button
             class=${`btn-icon cell-fix-button ${repairError ? 'has-error' : ''} ${isFixing ? 'is-fixing' : ''}`}
             title=${isFixing
-              ? 'Fixing this cell with the selected AI…'
+              ? 'Fixing this cell with the selected AI… click to stop'
               : repairError
                 ? 'Fix this error with the selected AI'
                 : 'Run the cell to capture an error before using AI Fix'}
-            aria-label=${isFixing ? 'Fixing cell with AI' : 'Fix cell with AI'}
-            disabled=${!repairError || isRunning || aiFixBusy}
-            onClick=${onAiFix}
+            aria-label=${isFixing ? 'Stop fixing the cell' : 'Fix cell with AI'}
+            disabled=${isFixing ? false : (!repairError || isRunning || aiFixBusy)}
+            onClick=${isFixing ? onStopFix : onAiFix}
           >
-            <i class=${`fa-solid ${isFixing ? 'fa-spinner fa-spin' : 'fa-screwdriver-wrench'}`}></i>
+            <i class=${`fa-solid ${isFixing ? 'fa-circle-stop' : 'fa-screwdriver-wrench'}`}></i>
           </button>
           <button
             class=${`btn-icon cell-ai-button ${aiMetadata ? 'has-ai-metadata' : ''} ${aiModified ? 'ai-source-modified' : ''}`}
@@ -246,9 +251,16 @@ export function Cell({
           >
             <i class="fa-solid fa-wand-magic-sparkles"></i>
           </button>
-          <button class="btn-icon" title="Explain this cell" disabled=${aiFixBusy} onClick=${onExplain}>
-            <i class="fa-solid fa-comment-dots"></i>
-          </button>
+          ${isExplaining
+            ? html`
+              <button class="btn-icon cell-explain-stop" title=${isStoppingExplain ? 'Stopping…' : 'Explaining… click to stop'}
+                      aria-label="Stop explaining the cell" disabled=${isStoppingExplain} onClick=${onStopExplain}>
+                <i class="fa-solid fa-circle-stop"></i>
+              </button>`
+            : html`
+              <button class="btn-icon" title="Explain this cell" disabled=${aiFixBusy} onClick=${onExplain}>
+                <i class="fa-solid fa-comment-dots"></i>
+              </button>`}
           <button class="btn-icon" title="Clear output" onClick=${onClearOutput}>
             <i class="fa-solid fa-eraser"></i>
           </button>

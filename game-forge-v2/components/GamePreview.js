@@ -8,6 +8,27 @@ import { projectSignature, readProjectTree } from '../services/previewer.js';
 // this the game is re-executed once per file.
 const LIVE_SETTLE_MS = 1200;
 
+// A C project that did not compile: the compiler's own words, one diagnostic
+// per row with its file:line and the offending source line. Mid-build this is
+// ordinary (main.c lands before game.c), so it is not shown as an error then.
+function CompileErrors({ compile, live }) {
+  const diagnostics = compile?.diagnostics || [];
+  return html`
+    <div class=${`gf-preview-msg gf-compile ${live ? '' : 'gf-err'}`}>
+      <b><i class=${`fas ${live ? 'fa-spinner fa-spin' : 'fa-triangle-exclamation'}`}></i>
+        ${live ? ' Building… the C sources do not compile yet.' : ' The C sources did not compile.'}</b>
+      ${compile?.command && html`<div class="gf-compile-cmd"><code>${compile.command}</code></div>`}
+      ${diagnostics.length
+        ? html`<div class="gf-compile-list">${diagnostics.slice(0, 40).map(d => html`
+            <div class=${`gf-compile-row ${d.severity}`}>
+              <span class="gf-compile-where">${d.path ? `${d.path}:${d.line}` : d.severity}</span>
+              <span>${d.message}${d.hint ? html` <i>— ${d.hint}</i>` : ''}</span>
+              ${d.excerpt && html`<pre>${d.excerpt}</pre>`}
+            </div>`)}</div>`
+        : html`<pre class="gf-compile-log">${compile?.log || 'No compiler output.'}</pre>`}
+    </div>`;
+}
+
 // Boots a built project directory into a sandboxed iframe.
 export function GamePreview({ projectHandle, nonce, stack, live, domainAdapter }) {
   const nonWeb = stack && String(stack).toLowerCase() !== 'web';
@@ -85,10 +106,14 @@ export function GamePreview({ projectHandle, nonce, stack, live, domainAdapter }
         ${state.status === 'idle' && html`<div class="gf-preview-msg">Run a build to preview the game here.</div>`}
         ${state.status === 'loading' && html`<div class="gf-preview-msg"><i class="fas fa-spinner fa-spin"></i> Assembling preview…</div>`}
         ${state.status === 'error' && html`<div class="gf-preview-msg gf-err">Preview error: ${state.message}</div>`}
-        ${state.status === 'no-entry' && html`
+        ${state.status === 'no-entry' && state.reason === 'compile-error' && html`
+          <${CompileErrors} compile=${state.compile} live=${live} />`}
+        ${state.status === 'no-entry' && state.reason !== 'compile-error' && html`
           <div class=${`gf-preview-msg ${nonWeb || live ? '' : 'gf-err'}`}>
             ${nonWeb
-              ? html`<b><i class="fas fa-box-archive"></i> Built in ${String(stack).toUpperCase()} — archived for review.</b><br/>Live in-browser running of ${String(stack).toUpperCase()} games is a later phase; the project tree is on disk and gradeable now.`
+              ? html`<b><i class="fas fa-box-archive"></i> Built in ${String(stack).toUpperCase()} — archived for review.</b><br/>${String(stack).toLowerCase() === 'c'
+                ? html`This run declares <code>runtime: "native"</code> (a desktop C build from before C games ran in the browser), so it is not played here. New C builds target the in-browser runtime.`
+                : html`Live in-browser running of ${String(stack).toUpperCase()} games is a later phase; the project tree is on disk and gradeable now.`}`
               : live
                 ? html`<b><i class="fas fa-spinner fa-spin"></i> Building…</b><br/>Waiting for <code>index.html</code> — the preview will boot as soon as the entry file lands.`
                 : html`No <code>index.html</code> entry — archived only (the model didn't produce a web entry).`}

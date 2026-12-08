@@ -23,6 +23,7 @@ import {
   buildContext, describePrompt, generationPrompt, parseAnswer, reviewPrompt,
   validateDescription, validateGeneration, validateReview, viewDescribePrompt,
 } from './prompts.js';
+import { DESIGN_CONTRACT_VERSION } from './recipeSchema.js';
 import { riggingTarget } from './riggingTargets.js';
 
 const MAX_REPAIRS = 2;
@@ -49,6 +50,12 @@ async function askModel({ providerId, modelId, prompt, images, signal, params, o
     appTitle: 'Understory Studio',
     signal,
     params,
+    // No time limits (hub rule: Stop is the control, not a ceiling). Gemini 4
+    // Neon (High) thinks silently past the bridge's default 180 s idle budget.
+    // 0 = no limit, at the bridge (agentBudgets) and in the adapters (timeouts).
+    // This changes nothing about what the model is asked to build.
+    agentBudgets: { maxAgentSeconds: 0, idleTimeoutSeconds: 0 },
+    timeouts: { streamMs: 0, generationMs: 0 },
     messages: [{ role: 'user', content }],
     onChunk: chunk => {
       // streamChatCompletion delivers accumulated text, not a delta.
@@ -82,6 +89,7 @@ async function evaluateInSandbox(code, seed, signal) {
  * @param {object} options.viewer       The studioViewer instance to build into.
  * @param {function} [options.ask]      Override the provider call (tests).
  * @param {function} [options.evaluate] Override sandbox evaluation (tests).
+ * @param {function} [options.beforeCall] Awaited before every model call (pause gate).
  * @param {function} options.onStatus   Human-readable progress.
  * @param {function} options.onRecord   Called with each completed exchange.
  * @param {function} options.onVersion  Called with each saved version.
@@ -91,7 +99,7 @@ export async function runStudioBuild({
   backend, eyes = null, references, brief, kind, rigging: requestedRigging, rounds = 2, code = '',
   viewer, onStatus = () => {}, onRecord = () => {}, onVersion = () => {},
   onViews = () => {}, onStream = () => {}, signal,
-  ask = askModel, evaluate = evaluateInSandbox,
+  ask = askModel, evaluate = evaluateInSandbox, beforeCall = null,
 }) {
   if (!references.length || references.length > 3) throw new Error('Attach 1–3 reference images.');
   if (!backend?.providerId || !backend?.modelId) throw new Error('Select a provider and model first.');
@@ -116,6 +124,8 @@ export async function runStudioBuild({
     const started = Date.now();
     const attribution = { model: who.modelId, providerId: who.providerId, role: who === backend ? 'builder' : 'eyes' };
     try {
+      // Catalogue runs pause here, between calls (never mid-call).
+      if (beforeCall) await beforeCall(signal);
       const text = await ask({ ...who, prompt, images, signal, onStream });
       record({ action, status: 'completed', prompt, images, response: text, ms: Date.now() - started, ...attribution });
       return text;
@@ -216,6 +226,8 @@ export async function runStudioBuild({
       views: [...views, ...movementViews],
       model: backend.modelId, providerId: backend.providerId,
       eyesModel: seeing ? seeing.modelId : '',
+      // Which design contract made this version (this app = 1, v2 = 2.x).
+      contract: DESIGN_CONTRACT_VERSION,
       at: new Date().toISOString(),
     });
 

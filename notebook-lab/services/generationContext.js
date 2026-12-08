@@ -52,6 +52,16 @@ export const UI_CONTROL_GUIDE = 'Also available: a "readout" control that displa
   + 'Each control may give x, y, width and height in pixels; when they are omitted, controls are laid out three to a row.';
 
 /** How C cells are compiled (xcc, to WebAssembly) and reach the notebook (<nb.h>). */
+export const CPP_GUIDE = 'C++ cells are complete C++20 programs with int main(), compiled by emscripten (clang) on the Hub\'s build service '
+  + 'and run as WebAssembly: the whole standard library, exceptions, templates and std::thread (threads are slower than native here). '
+  + 'Use printf or std::cout for output. #include <hub/lab.h> for hub_now_ns() (nanosecond clock; it ticks every ~5 microseconds in a browser, '
+  + 'so time a batch of operations, never one) and hub_metric("name", value) / hub_metric_unit("name", value, "ns"), which appear as a metrics table. '
+  + 'For per-event latency, hub_hist h = {}; hub_hist_record(&h, ns); hub_hist_report(&h, "name", "ns") reports p50/p90/p99/p999 and draws a histogram. '
+  + 'Optional first comment lines set build options: // @threads 4, // @flags -O2 -ffast-math, // @args 1000000. '
+  + 'Add // @lane native to compile with g++ -O3 -march=native and run on this machine, pinned to dedicated cores with a nanosecond clock, '
+  + 'one cold run plus // @repeats N timed runs (metrics then show median and spread): use it whenever the point is real speed. '
+  + 'To set a notebook variable, print a line exactly like: __NB_SET__ {"key":"answer","value":42}. Cells cannot read notebook state.';
+
 export const C_GUIDE = 'C cells are compiled to WebAssembly by xcc: C11 with structs, pointers, malloc and the standard library '
   + '(stdio.h, stdlib.h, string.h, math.h, time.h, ctype.h, stdint.h). long is 32 bits there, so use long long for big integers. '
   + 'To read and share notebook variables, #include <nb.h>: nb_get_number(key, fallback), nb_get_int(key, fallback), '
@@ -104,9 +114,10 @@ const KIND_GUIDANCE = {
   js: 'Respond with a single JavaScript snippet. Use top-level await if needed. You may call `nb.set(key, value)` and `nb.get(key)` to share values between cells. Use `console.log` for output. ' + JS_RETURN_GUIDE,
   py: 'Respond with a single Python snippet runnable in Pyodide. matplotlib/numpy are available via `await micropip.install("numpy")` style setup only if needed (numpy/matplotlib are preloaded). Use `nb["key"] = value` / `nb["key"]` to share values with other cells. Print results you want to see.',
   c: 'Respond with a complete single-file C program with a main() function. Use printf/puts for output. ' + C_GUIDE,
+  cpp: 'Respond with a complete single-file C++20 program with int main(). ' + CPP_GUIDE,
   rust: 'Respond with a complete single-file Rust program with fn main(). Use println! for output and only the Rust standard library. This runs through remote Rust Playground execution. To set a notebook variable, print a line exactly like: __NB_SET__ {"key":"answer","value":42}',
   lua: 'Respond with a complete single-file Lua 5.4 program. Use print for output. It runs offline via the Wasmoon WebAssembly runtime (standard Lua only — no LuaJIT, no external rocks). ' + LUA_NB_GUIDE,
-  java: 'Respond with a complete single-file Java program: one public class containing `public static void main(String[] args)`. It compiles with real OpenJDK (javac) and runs in a Debian VM. Use System.out.println for output. To set a notebook variable, print a line exactly like: __NB_SET__ {"key":"answer","value":42}',
+  java: 'Respond with a complete single-file Java program: one public class containing `public static void main(String[] args)`. It compiles with real OpenJDK 21 (javac) and runs on this machine, sandboxed and pinned to dedicated cores (or, if the user picked it, in a slower Debian VM). Use System.out.println for output. For timing, `import hub.Lab;` gives Lab.nowNs(), Lab.metric(name, value, unit), Lab.warmup(iterations, runnable) and Lab.Histogram (record(ns), report(name, "ns")) for latency percentiles; warm the code up before timing it, because the JIT compiles hot code only after it has run. Optional first comment lines: // @jvm -Xmx2g -XX:+UseZGC, // @args 1000, // @repeats 5. To set a notebook variable, print a line exactly like: __NB_SET__ {"key":"answer","value":42}',
   go: 'Respond with a complete single-file Go program in `package main` with `func main()`. It builds with the real Go toolchain in a Debian VM (standard library only, no external modules). Use the fmt package for output. To set a notebook variable, print a line exactly like: __NB_SET__ {"key":"answer","value":42}',
   scala: 'Respond with a complete single-file Scala 2.11-compatible program with `object Main { def main(args: Array[String]): Unit = ... }` or `object Main extends App`. It runs with real scalac in the browser-hosted Debian VM. Use println for output. To set a notebook variable, print a line exactly like: __NB_SET__ {"key":"answer","value":42}',
   clojure: 'Respond with a complete Clojure program. ' + CLOJURE_GUIDE,

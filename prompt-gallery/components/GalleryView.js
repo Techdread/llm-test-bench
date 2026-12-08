@@ -14,6 +14,8 @@ import {
   sortVariants,
 } from '../services/gallery.js';
 import { VerificationBadge } from './VerificationBadge.js';
+import { downloadGenerationsZip, describeHtmlZip } from './DownloadHtmlDialog.js';
+import { projectZipName } from '../services/htmlDownload.js';
 import { ShowcaseGrid } from '../../shared/components/ShowcaseGrid.js';
 import { isPublicDistribution } from '../../shared/services/distribution.js';
 
@@ -194,7 +196,7 @@ function ProjectCard({ project, onOpen, loadHtml, loadThumbnail }) {
   `;
 }
 
-function VariantCard({ generation, projectTitle, onSelect, onMorph, onDelete, onArchive, onCompare, loadHtml, loadThumbnail }) {
+function VariantCard({ generation, projectTitle, onSelect, onMorph, onDelete, onArchive, onCompare, onDownload, loadHtml, loadThumbnail }) {
   const meta = generation.metadata || {};
   const archived = Boolean(meta.archivedAt);
   const refined = Boolean(meta.derivedFrom || meta.refine?.kind);
@@ -243,6 +245,7 @@ function VariantCard({ generation, projectTitle, onSelect, onMorph, onDelete, on
         <div class="variant-card-actions">
           <button class="btn-icon" onClick=${() => onSelect(generation.id, generation.folderId)} title="Open generation"><i class="fa-solid fa-up-right-from-square"></i></button>
           ${onCompare && html`<button class="btn-icon" onClick=${() => onCompare(generation.id)} title="Add to comparison"><i class="fa-solid fa-columns"></i></button>`}
+          ${onDownload && html`<button class="btn-icon" onClick=${() => onDownload(generation.id)} title="Download as an .html file"><i class="fa-solid fa-file-arrow-down"></i></button>`}
           ${onMorph && html`<button class="btn-icon" onClick=${() => onMorph(generation.id)} title="Morph"><i class="fa-solid fa-wand-magic-sparkles"></i></button>`}
           ${onArchive && html`
             <button class="btn-icon" onClick=${() => onArchive([generation.id], !archived)} title=${archived ? 'Restore from archive' : 'Archive'}>
@@ -256,9 +259,27 @@ function VariantCard({ generation, projectTitle, onSelect, onMorph, onDelete, on
   `;
 }
 
-function ProjectDetail({ project, onBack, onSelect, onMorph, onDelete, onArchive, onCompare, loadHtml, loadThumbnail }) {
+function ProjectDetail({ project, onBack, onSelect, onMorph, onDelete, onArchive, onCompare, onDownload, loadHtml, loadThumbnail }) {
   const [showArchived, setShowArchived] = useState(false);
   const visibleVariants = project.variants.filter(generation => showArchived || !generation.metadata?.archivedAt);
+  const [zip, setZip] = useState(null);   // { busy, text }
+
+  // Every variant shown (archived ones too when "Show archived" is on) as
+  // its own named .html file in one ZIP.
+  const downloadZip = async () => {
+    if (zip?.busy || !visibleVariants.length) return;
+    setZip({ busy: true, text: 'Choose where to save the ZIP…' });
+    try {
+      const result = await downloadGenerationsZip({
+        generations: visibleVariants, loadHtml, zipName: projectZipName(project),
+        source: { folder: project.id, title: project.title },
+        onProgress: (n, total) => setZip({ busy: true, text: `Reading page ${n} of ${total}…` }),
+      });
+      setZip(result ? { busy: false, text: describeHtmlZip(result) } : null);
+    } catch (error) {
+      setZip({ busy: false, text: `ZIP failed: ${error.message}` });
+    }
+  };
 
   return html`
     <div class="project-detail">
@@ -283,6 +304,12 @@ function ProjectDetail({ project, onBack, onSelect, onMorph, onDelete, onArchive
               Show archived
             </label>
           `}
+          ${onDownload && html`
+            <button class="btn" disabled=${zip?.busy || !visibleVariants.length} onClick=${downloadZip}
+              title="Every variant shown here as its own named .html file, in one ZIP">
+              <i class=${`fa-solid ${zip?.busy ? 'fa-spinner fa-spin' : 'fa-file-zipper'}`}></i> Download ZIP
+            </button>
+          `}
           ${onArchive && html`
             <button class="btn" onClick=${() => onArchive(project.variants.map(generation => generation.id), !project.archived)}>
               <i class=${`fa-solid ${project.archived ? 'fa-box-open' : 'fa-box-archive'}`}></i>
@@ -292,6 +319,8 @@ function ProjectDetail({ project, onBack, onSelect, onMorph, onDelete, onArchive
         </div>
       </header>
 
+      ${zip && html`<div class="download-zip-status" role="status">${zip.text}
+        ${!zip.busy && html`<button class="btn-icon" title="Dismiss" onClick=${() => setZip(null)}><i class="fa-solid fa-xmark"></i></button>`}</div>`}
       ${project.prompt && html`
         <details class="project-prompt" open>
           <summary>Original prompt</summary>
@@ -319,6 +348,7 @@ function ProjectDetail({ project, onBack, onSelect, onMorph, onDelete, onArchive
                 onDelete=${onDelete}
                 onArchive=${onArchive}
                 onCompare=${onCompare}
+                onDownload=${onDownload}
               />
             `)}
           </div>
@@ -342,6 +372,7 @@ export function GalleryView({
   onDelete,
   onArchive,
   onCompare,
+  onDownload,
 }) {
   const [viewMode, setViewMode] = useState(() => {
     try {
@@ -434,6 +465,7 @@ export function GalleryView({
           onDelete=${onDelete}
           onArchive=${onArchive}
           onCompare=${onCompare}
+          onDownload=${onDownload}
         />
       </div>
     `;
@@ -492,6 +524,7 @@ export function GalleryView({
                   onDelete=${onDelete}
                   onArchive=${onArchive}
                   onCompare=${onCompare}
+                  onDownload=${onDownload}
                 />
               `)}
             </div>

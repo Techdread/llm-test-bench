@@ -23,6 +23,8 @@ export const TOOL_CAPABILITIES = Object.freeze({
   generate_image: 'media.image.generate',
   preview_app: 'browser.preview.run',
   run_project: 'project.run',
+  add_addon: 'project.addon',
+  request_scope: 'project.scope',
   web_search: 'web.search',
   report_done: 'workflow.complete',
 });
@@ -35,6 +37,9 @@ export const DEFAULT_CAPABILITY_POLICIES = Object.freeze({
   'media.image.generate': { permission: 'media-generation', timeoutMs: 180_000, audited: true },
   'browser.preview.run': { permission: 'sandbox-preview', timeoutMs: 60_000, audited: true },
   'project.run': { permission: 'sandbox-run', timeoutMs: 600_000, audited: true },
+  'project.addon': { permission: 'project-write', timeoutMs: 30_000, audited: true },
+  // Waits for the user to approve or refuse, so it gets a long timeout.
+  'project.scope': { permission: 'user-approval', timeoutMs: 15 * 60_000, audited: true },
   'web.search': { permission: 'web-search', timeoutMs: 30_000, audited: true },
   'workflow.complete': { permission: 'run-control', timeoutMs: 5_000, audited: true },
 });
@@ -75,6 +80,24 @@ async function readFileText(dir, path) {
   return file.text();
 }
 
+/**
+ * A focused change (spec 351) may only write the files in its scope. The run
+ * supplies `ctx.writeGuard({ path, next, previous })` → { ok, reason }; a
+ * refusal stops the write, is audited as "denied", and tells the model how to
+ * ask for more (request_scope). Runs without a guard write as before.
+ */
+async function guardWrite(ctx, dir, path, next) {
+  if (typeof ctx.writeGuard !== 'function') return;
+  let previous = null;
+  try { previous = await readFileText(dir, path); } catch { previous = null; }
+  const verdict = await ctx.writeGuard({ path: splitPath(path).join('/'), next, previous });
+  if (verdict && verdict.ok === false) {
+    const error = new Error(`Out of scope: ${verdict.reason || `${path} is not in this change's scope`}`);
+    error.outOfScope = true;
+    throw error;
+  }
+}
+
 // ── Tool definitions ──
 
 export const TOOLS = [
@@ -103,6 +126,7 @@ export const TOOLS = [
           if (error?.name !== 'NotFoundError') throw error;
         }
       }
+      await guardWrite(ctx, dir, args.path, args.content);
       const budget = ctx.budget?.beforeFileWrite(args.path, utf8Bytes(args.content));
       if (budget && !budget.ok) throw new Error(`Budget stopped write: ${budget.reason}`);
       const fh = await resolveOrCreateFileHandle(dir, args.path);
@@ -130,6 +154,7 @@ export const TOOLS = [
       if (count === 0) throw new Error(`old_string not found in ${args.path}`);
       if (count > 1) throw new Error(`old_string matches ${count} locations in ${args.path} — must be unique`);
       const nextContent = content.replace(args.old_string, args.new_string);
+      await guardWrite(ctx, dir, args.path, nextContent);
       const budget = ctx.budget?.beforeFileWrite(args.path, utf8Bytes(nextContent));
       if (budget && !budget.ok) throw new Error(`Budget stopped edit: ${budget.reason}`);
       const fh = await resolveFileHandle(dir, args.path);
@@ -202,6 +227,45 @@ export const TOOLS = [
     },
   },
   {
+    name: 'add_addon',
+    optional: true, // only offered when the run grants project.addon (the Three.js Forges, spec 351)
+    description: 'Copy three.js add-ons into the project before you import them. Give paths under examples/jsm, e.g. ["controls/OrbitControls.js", "postprocessing/BokehPass.js"]; each comes with every file it imports, and you then import it as "three/addons/<path>". Add-ons that would load anything from the internet are refused, with the alternative to use instead.',
+    parameters: {
+      type: 'object',
+      properties: {
+        paths: { type: 'array', items: { type: 'string' }, description: 'Add-on paths relative to examples/jsm.' },
+      },
+      required: ['paths'],
+    },
+    execute: async (args, dir, ctx = {}) => {
+      if (typeof ctx.addonProvider !== 'function') throw new Error('Add-ons are not available in this run.');
+      const paths = (Array.isArray(args.paths) ? args.paths : [args.paths]).map(String).filter(Boolean);
+      if (!paths.length) throw new Error('Give at least one add-on path, e.g. ["controls/OrbitControls.js"].');
+      return ctx.addonProvider(dir, paths);
+    },
+  },
+  {
+    name: 'request_scope',
+    optional: true, // only offered when the run grants project.scope (focused changes, spec 351)
+    description: 'This is a focused change: you may write only the files in its scope. If the change truly needs another file, ask for it here, with the paths and one sentence saying why. The user approves or refuses. Never work around a refusal.',
+    parameters: {
+      type: 'object',
+      properties: {
+        paths: { type: 'array', items: { type: 'string' }, description: 'Project-relative paths you need to write, e.g. ["src/player.js"].' },
+        reason: { type: 'string', description: 'Why the change needs them, in one sentence.' },
+      },
+      required: ['paths', 'reason'],
+    },
+    execute: async (args, dir, ctx = {}) => {
+      if (typeof ctx.scopeRequester !== 'function') throw new Error('Scope requests are not available in this run.');
+      const paths = [...new Set((Array.isArray(args.paths) ? args.paths : [args.paths]).map(p => splitPath(p).join('/')).filter(Boolean))];
+      if (!paths.length) throw new Error('Give at least one path, e.g. ["src/player.js"].');
+      const answer = await ctx.scopeRequester({ paths, reason: String(args.reason || '').slice(0, 600) });
+      if (answer?.granted) return `Granted: you may now write ${(answer.paths || paths).join(', ')}.${answer.comment ? ` The user adds: ${answer.comment}` : ''}`;
+      return `Refused${answer?.comment ? ` (${answer.comment})` : ''}. Keep the change inside its scope.`;
+    },
+  },
+  {
     name: 'web_search',
     optional: true, // only offered when the run grants web.search
     description: 'Search the public web through the user-configured Brave Search service. Use only when current external information materially helps this project; never turn a result into a runtime dependency or a fetched URL.',
@@ -259,6 +323,7 @@ export const TOOLS = [
         if (png) { blob = png; keyed = true; dimensions = await imageDimensions(blob); }
       }
       const pixels = dimensions ? dimensions.width * dimensions.height : 0;
+      await guardWrite(ctx, dir, args.path, null);
       const budget = ctx.budget?.beforeFileWrite(args.path, blob.size, { image: true, pixels });
       if (budget && !budget.ok) throw new Error(`Budget stopped image: ${budget.reason}`);
       const fh = await resolveOrCreateFileHandle(dir, args.path);
@@ -400,8 +465,8 @@ export async function runTool(name, args, dir, ctx = {}) {
     finishAudit('allowed');
     return { valid: true, result, error: null, capability };
   } catch (e) {
-    const error = `Execution error: ${e.message}`;
-    finishAudit(/timed out/.test(e.message) ? 'timeout' : 'error', error);
+    const error = e.outOfScope ? e.message : `Execution error: ${e.message}`;
+    finishAudit(e.outOfScope ? 'denied' : /timed out/.test(e.message) ? 'timeout' : 'error', error);
     return { valid: true, result: null, error, capability };
   } finally {
     clearTimeout(timer);

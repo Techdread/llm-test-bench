@@ -23,7 +23,8 @@ function normalizeTags(value) {
 
 export async function loadSeeds() {
   if (seedsCache) return seedsCache;
-  const response = await fetch('./data/library.json');
+  // Module-relative, so the Batch API's headless page (/batch-api/host.html) finds it too.
+  const response = await fetch(new URL('../data/library.json', import.meta.url));
   if (!response.ok) throw new Error(`Prompt seed library failed to load (${response.status})`);
   const data = await response.json();
   seedsCache = (data.prompts || []).map(prompt => {

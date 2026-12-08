@@ -70,6 +70,43 @@ export const BACKENDS = {
       },
     ],
   },
+  cpp: {
+    default: 'emscripten',
+    options: [
+      {
+        id: 'emscripten',
+        label: 'Emscripten (browser, WebAssembly)',
+        desc: 'Compiled by the hub\'s own emscripten, run in your browser: safe, portable, ' +
+              'and the same result on any machine. Threads work but are slower than native, ' +
+              'and the browser clock only ticks every ~5 µs.',
+      },
+      {
+        id: 'host',
+        label: 'Native on this machine (g++ -O3 -march=native)',
+        desc: 'Compiled and run here, in a sandbox with no network or home folder, pinned to ' +
+              'dedicated cores, one cold run plus timed repeats. The real speed numbers, to the ' +
+              'nanosecond. A cell can also pick with // @lane native or // @lane wasm.',
+      },
+    ],
+  },
+  java: {
+    default: 'host',
+    options: [
+      {
+        id: 'host',
+        label: 'OpenJDK on this machine',
+        desc: 'javac + java (OpenJDK 21) here, sandboxed and pinned like native C++: seconds, ' +
+              'not minutes. import hub.Lab for timing, metrics and latency histograms. ' +
+              'Needs the hub started with serve.py.',
+      },
+      {
+        id: 'debian',
+        label: 'Debian Linux (OpenJDK in the v86 guest)',
+        desc: 'Real javac/java inside the emulated Debian VM: works with no build service, ' +
+              'but boots in ~30 s and compiles slowly under emulation.',
+      },
+    ],
+  },
   clojure: {
     default: 'scittle',
     options: [

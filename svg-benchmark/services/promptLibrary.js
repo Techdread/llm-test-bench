@@ -24,9 +24,11 @@ export function promptSetInfo(id) {
 
 // Each seed file loads on its own, so a missing animated file never costs the
 // core prompts.
+// Resolved against this module, not the page, so the Batch API's headless page
+// (/batch-api/host.html) finds them too.
 const SEED_FILES = Object.freeze([
-  { url: './data/prompts.json', set: 'core' },
-  { url: './data/prompts-animated.json', set: 'animated' },
+  { url: new URL('../data/prompts.json', import.meta.url).href, set: 'core' },
+  { url: new URL('../data/prompts-animated.json', import.meta.url).href, set: 'animated' },
 ]);
 
 let seedsCache = null;

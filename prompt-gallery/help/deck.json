@@ -3,7 +3,7 @@
   "title": "Prompt Gallery — Help",
   "generatedFrom": "HELP.md",
   "generatedBy": "help-decks",
-  "generatedAt": "2026-11-07T20:26:17.339Z",
+  "generatedAt": "2026-11-14T15:20:06.154Z",
   "slides": [
     {
       "kind": "title",
@@ -65,6 +65,11 @@
       "kind": "text",
       "title": "Gallery tab",
       "html": "<ul>\n<li><strong>Projects</strong> is the default view. It groups all generations made from the\nsame saved prompt, showing the best-rated preview, model count, variant\ncount, and the newest run.</li>\n<li>Open a project to review its original prompt and compare its variants by\nmodel, rating, timestamp, tags, and refinement status.</li>\n<li>Use <strong>Variants</strong> when you need one chronological list across every project.</li>\n<li>Search includes project names, original prompt text, model names, tags, and\nnotes. Filter by model, tag, minimum rating, or a review collection.</li>\n<li><strong>Unreviewed</strong>, <strong>Favorites</strong>, <strong>Recent</strong>, <strong>Refined</strong>, and <strong>Archived</strong> make\nit easy to return to a useful subset of the work. When verified metadata is\npresent, <strong>Verified</strong>, <strong>Needs review</strong>, and <strong>Verification failed</strong> filters\nappear as well.</li>\n<li>Archiving hides a generation from normal browsing without deleting its HTML\nor metadata. Open the Archived collection to restore it.</li>\n</ul>"
+    },
+    {
+      "kind": "text",
+      "title": "Downloading generations as .html files",
+      "html": "<ul>\n<li><strong>Download</strong> (in a generation&#39;s side panel, and the ⤓ icon on every variant\ncard) saves that page as one <code>.html</code> file <strong>under a name you choose</strong>, so you\ncan keep takes side by side or collect them in a folder. It offers\n<code>subject_model_day.html</code> (<code>space-shooter_laguna-s-2_2026-11-13.html</code>); type\nover it with any name. <strong>Download</strong> puts it in your Downloads folder.\n<strong>Save to folder…</strong> lets you pick the folder, and next time the picker opens\nin that same folder. The file is the generation&#39;s page exactly as saved, and\nnothing in the gallery changes.</li>\n<li><strong>Download ZIP</strong> on a project saves every variant shown (archived ones too\nwhen <strong>Show archived</strong> is on) as named <code>.html</code> files in one ZIP.</li>\n<li>In <strong>Runs</strong>, an open run has <strong>Download ZIP</strong> for all its generations. In the\nrun list, tick runs and choose <strong>ZIP (n)</strong> to get them all in one ZIP.</li>\n<li>Each ZIP has a <code>manifest.json</code> that lists every file&#39;s prompt, model,\ngeneration id, gallery folder, batch run and rating, so a collection can be\ntraced back to where it came from. A healed generation is named\n<code>…-healed_…</code>, and a second take from the same day gets <code>-2</code>, so no file\nreplaces another.</li>\n</ul>"
     },
     {
       "kind": "text",

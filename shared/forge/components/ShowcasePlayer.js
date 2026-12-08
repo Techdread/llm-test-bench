@@ -9,7 +9,7 @@
 
 import { html, render } from 'htm/preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { loadShowcaseItem, showcaseIdFromHash } from '../../services/showcase.js';
+import { loadShowcaseItem, showcaseIdFromHash, showcaseFramed } from '../../services/showcase.js';
 import { demoSlugFromHash, loadForgeDemoItem } from '../services/forgeDemos.js';
 import { loadPreviewerSource, parseBundle, resolveBundleFiles, runnerSrcdoc, startRunner } from '../services/showcaseProject.js';
 
@@ -66,6 +66,7 @@ html.showcase-player-open body>:not(.showcase-player-host){display:none!importan
 .showcase-player-bar a,.showcase-player-bar button{font:inherit;font-size:13px;color:inherit;background:transparent;border:1px solid var(--border-color,#2a3344);border-radius:8px;padding:6px 10px;cursor:pointer;text-decoration:none}
 .showcase-player-bar a:hover,.showcase-player-bar button:hover{border-color:var(--accent-color,#7c5cff)}
 .showcase-player-body{position:relative;display:grid;grid-template-columns:1fr auto;min-height:0}
+.showcase-player.is-framed{grid-template-rows:1fr}
 .showcase-project-frame{width:100%;height:100%;border:0;background:#05070c;display:block}
 .showcase-player-side{width:min(380px,40vw);overflow:auto;padding:14px 16px;border-left:1px solid var(--border-color,#222a38);background:var(--bg-secondary,#0b0f18);font-size:13px;line-height:1.55}
 .showcase-player-side h2{font-size:13px;margin:0 0 6px;text-transform:uppercase;letter-spacing:.06em;color:var(--text-secondary,#9aa4b8)}
@@ -90,7 +91,7 @@ function Player({ id, appTitle, onClose, demo = false }) {
   const [problem, setProblem] = useState('');
   const [status, setStatus] = useState(null);
   const [runKey, setRunKey] = useState(0);
-  const [showInfo, setShowInfo] = useState(() => globalThis.innerWidth > 760);
+  const [showInfo, setShowInfo] = useState(() => !showcaseFramed() && globalThis.innerWidth > 760);
   const body = useRef(null);
 
   useEffect(() => {
@@ -106,7 +107,9 @@ function Player({ id, appTitle, onClose, demo = false }) {
     return () => { live = false; };
   }, [id, demo]);
 
+  const framed = showcaseFramed();
   useEffect(() => {
+    if (framed) return undefined;   // the embedding page owns Escape
     const onKey = (e) => { if (e.key === 'Escape' && !document.fullscreenElement) onClose(); };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
@@ -114,8 +117,8 @@ function Player({ id, appTitle, onClose, demo = false }) {
 
   const text = statusText(status);
   return html`
-    <div class="showcase-player" role="dialog" aria-modal="true" aria-label=${item?.title || 'Showcase project'}>
-      <div class="showcase-player-bar">
+    <div class=${`showcase-player ${framed ? 'is-framed' : ''}`} role="dialog" aria-modal="true" aria-label=${item?.title || 'Showcase project'}>
+      ${!framed && html`<div class="showcase-player-bar">
         <span class="sp-chip">${appTitle} ${demo ? 'demo' : 'showcase'}</span>
         <h1>${item?.title || (item === null ? 'Not found' : 'Loading…')}</h1>
         ${item?.note && html`<span class="sp-sub">${item.note}</span>`}
@@ -127,7 +130,7 @@ function Player({ id, appTitle, onClose, demo = false }) {
           <button type="button" aria-pressed=${showInfo} onClick=${() => setShowInfo(v => !v)}>Prompt</button>`}
         <a href="../showcase.html">All showcase</a>
         <button type="button" onClick=${onClose}>Open ${appTitle}</button>
-      </div>
+      </div>`}
       ${item === undefined && html`<div class="showcase-player-msg">Loading…</div>`}
       ${item === null && html`<div class="showcase-player-msg">${demo ? `There is no demo called “${id}”.` : `There is no published project called “${id}”.`}</div>`}
       ${problem && html`<div class="showcase-player-msg">${problem}</div>`}

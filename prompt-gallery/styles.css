@@ -1225,11 +1225,23 @@ body {
   position: relative;
 }
 
-.view-back-btn {
+.view-controls {
   position: absolute;
   top: 12px;
   left: 12px;
   z-index: 10;
+  display: flex;
+  gap: 6px;
+  opacity: 0.55;
+  transition: opacity 0.15s;
+}
+
+.view-controls:hover,
+.view-controls:focus-within {
+  opacity: 1;
+}
+
+.view-control-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1242,13 +1254,49 @@ body {
   font-weight: 600;
   cursor: pointer;
   backdrop-filter: blur(6px);
-  opacity: 0.4;
-  transition: opacity 0.15s;
 }
 
-.view-back-btn:hover {
-  opacity: 1;
+.view-control-btn:hover {
   background: rgba(20, 20, 30, 0.92);
+}
+
+.view-control-btn.active {
+  background: var(--accent, #4a7dff);
+  border-color: transparent;
+}
+
+/* The details sidebar slides in from the right. The wrapper animates its
+   width; the panel inside keeps a fixed width so its contents never reflow
+   mid-slide. */
+.view-details {
+  flex: none;
+  width: 0;
+  overflow: hidden;
+  transition: width 0.25s ease;
+  display: flex;
+  justify-content: flex-start;
+}
+
+.view-screen.details-open .view-details {
+  width: 360px;
+}
+
+.view-details .metadata-panel {
+  flex: none;
+  width: 360px;
+  min-width: 360px;
+  transform: translateX(24px);
+  opacity: 0;
+  transition: transform 0.25s ease, opacity 0.2s ease;
+}
+
+.view-screen.details-open .view-details .metadata-panel {
+  transform: none;
+  opacity: 1;
+}
+
+.view-screen:fullscreen {
+  background: var(--bg-primary, #000);
 }
 
 .view-preview iframe {
@@ -1325,6 +1373,7 @@ body {
 
 .metadata-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 12px 16px;
   border-top: 1px solid var(--border-color);
@@ -1714,6 +1763,26 @@ body {
     max-height: 50%;
     border-left: none;
     border-top: 1px solid var(--border-color);
+  }
+
+  .view-details {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+  }
+
+  .view-screen.details-open .view-details,
+  .view-details .metadata-panel {
+    width: min(360px, 100vw);
+    min-width: 0;
+    max-height: none;
+  }
+
+  .view-details .metadata-panel {
+    border-left: 1px solid var(--border-color);
+    border-top: none;
   }
 
   .filter-bar {
@@ -2999,3 +3068,14 @@ button.create-run-label:hover { text-decoration: underline; }
 
 /* Refine: the big Play button under the title (shared .btn-play). */
 .refine-play { text-align: left; margin: 2px 0 4px; }
+
+/* ── Download HTML / ZIP ──────────────────────────────────────────── */
+.download-html-dialog { width: min(600px, 94vw); }
+.download-html-source { font-size: 12px; color: var(--text-muted); margin-bottom: 12px; }
+.download-html-note { font-size: 11px; color: var(--text-muted); }
+.download-html-status { font-size: 13px; color: var(--text-secondary); display: flex; gap: 6px; }
+.download-html-status .fa-circle-check { color: var(--success); }
+.download-html-missing { color: var(--warning); }
+.download-html-message { margin-top: 10px; font-size: 12px; color: var(--text-muted); }
+.download-zip-status { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-muted); margin: 8px 0; }
+.runs-zip-btn { margin-left: auto; }

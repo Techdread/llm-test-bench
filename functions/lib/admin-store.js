@@ -261,5 +261,10 @@ export async function backupManifest(db) {
       for (const m of text.matchAll(/"((?:code|prompt|posters)\/[0-9a-f]{64}\.[a-z]+)"/g)) keys.add(m[1]);
     }
   }
-  return { schema: 1, items, audit: auditRows, objects: [...keys].sort() };
+  // Spec 356: every HoloDeck presentation revision. Absent before migration 0002.
+  let presentation = [];
+  try {
+    presentation = (await db.prepare('SELECT * FROM presentation_revisions ORDER BY rev').all()).results || [];
+  } catch { /* table not created yet */ }
+  return { schema: 1, items, audit: auditRows, presentation, objects: [...keys].sort() };
 }

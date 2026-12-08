@@ -12,6 +12,7 @@ import { scanCandidates, filterCandidates, suggestId, publishReport } from './se
 import { withCaptureShim, CAPTURE_SHIM_JS, captureFromPreview, captureScreen, imageFromBytes, normalizePoster } from './services/poster.js';
 import { bundleRun } from './services/project-bundle.js';
 import { ShowcaseProjectFrame } from '../shared/forge/components/ShowcasePlayer.js';
+import { PresentationTab } from './presentation-tab.js';
 
 const BENCH_LABEL = { 'prompt-gallery': 'Prompt Gallery', 'p5-sketch-gallery': 'p5 Sketch', 'svg-benchmark': 'SVG Bench',
   'game-forge-v2': 'Game Forge', 'vr-forge': 'VR Forge' };
@@ -516,7 +517,7 @@ function App() {
     </header>
     <main class="adm-main">
       <div class="adm-tabs" role="tablist">
-        ${[['publish', 'Publish'], ['showcase', `Showcase (${items.length})`], ['history', 'History']].map(([k, label]) => html`
+        ${[['publish', 'Publish'], ['showcase', `Showcase (${items.length})`], ['presentation', 'HoloDeck'], ['history', 'History']].map(([k, label]) => html`
           <button role="tab" aria-selected=${tab === k} class=${`adm-tab ${tab === k ? 'is-active' : ''}`} onClick=${() => setTab(k)}>${label}</button>`)}
       </div>
       ${tab === 'publish' && html`
@@ -532,6 +533,7 @@ function App() {
             : html`<section class="adm-publish adm-empty"><p class="adm-muted">${candidates.length ? 'Pick a generation to preview and publish it.' : 'Scan your data folder to list generations, best-rated first.'}</p></section>`}
         </div>`}
       ${tab === 'showcase' && html`<${ShowcaseTab} items=${items} setItems=${setItems} reload=${reload} toast=${showToast} />`}
+      ${tab === 'presentation' && html`<${PresentationTab} items=${items} toast=${showToast} />`}
       ${tab === 'history' && html`<${HistoryTab} items=${items} reload=${reload} toast=${showToast} />`}
     </main>
     ${toast && html`<div class=${`adm-toast is-${toast.level}`} role="status">${toast.text}</div>`}`;

@@ -34,16 +34,50 @@ Both are view-only — folding never changes or saves the notebook.
 | **JS**   | JavaScript. `console.log` captures output. Top-level `await` is supported. Last expression value is shown — **return a string of HTML and it renders as HTML** (see below). |
 | **Py**   | Python via Pyodide. NumPy, pandas, Matplotlib and SymPy ship locally; other locked packages such as SciPy download into the data-root cache automatically on first import. Pyodide loads on first run — the initial load can take 10–30 s. |
 | **C**    | Single-file C11 programs, compiled in your browser by xcc (WebAssembly): structs, pointers, `malloc` and the standard library, at close to native speed. `printf` for output; `#include <nb.h>` to read and share `nb`. A program still running after 10 seconds is stopped. |
+| **C++**  | Single-file C++20 programs: the whole standard library, templates, exceptions and `std::thread`. They are compiled by emscripten on the hub's own build service (in a sandbox with no network and no access to your files), then run in your browser. The first run of new code takes 2–5 s to compile; unchanged code comes straight back. Needs the hub started with `serve.py`. `printf`/`std::cout` for output. See *C++ cells* below. |
 | **Rust** | Small single-file Rust programs via the public Rust Playground API. Use `println!` for output. Requires network access. |
 | **Lua**  | Small single-file Lua 5.4 programs via Wasmoon (WebAssembly). Use `print` for output. Two-way `nb`. Runs fully offline. |
 | **SQL**  | SQLite queries via sql.js (WebAssembly). Lists of rows in `nb` are tables; `-- save as: key` saves a result. See *SQL cells* below. |
-| **Java** | Single-file Java via real OpenJDK (`javac`/`java`) in a Debian VM (v86). One public class with `main`. The VM boots on first run (~30 s) and compiles are slow under emulation. |
+| **Java** | Single-file Java with real OpenJDK 21, compiled and run **on this machine** in a sandbox, pinned to dedicated cores: a few seconds per cell. One public class with `main`. `import hub.Lab;` for timing and latency histograms (see *C++ and Java on this machine* below). The Runtime Center can switch to the older Debian VM, which needs no build service but boots in ~30 s and compiles slowly. |
 | **Go**   | Single-file Go via the real `go` toolchain in the Debian VM. `package main` + `func main()`, standard library only. |
 | **Scala** | Single-file Scala 2.11 via real `scalac` in the Debian VM. |
 | **Clojure** | Clojure in your browser via Scittle (ClojureScript, the version of Clojure that runs on JavaScript): starts at once, works offline, two-way `nb`. No Java libraries; `format` and `printf` behave as in Java. A program still running after 10 seconds is stopped. Real Clojure 1.11 on the JVM can be picked in the Runtime Center. |
 | **HTML** | Renders source into a sandboxed iframe. Inline CSS/JS supported. The preview defaults to a full-HD viewport and stores per-cell viewport/scale changes for saved notebooks and HTML export. |
 | **UI**   | Form-edited controls: text, textarea, number, slider, checkbox, select, radio, color, date, button, plus **label** (static caption) and **readout** (live value display). Controls bind to `nb` variables and can still be edited as raw JSON. |
 | **Chart**| Paste a [Vega-Lite](https://vega.github.io/vega-lite/) JSON spec to render a chart. |
+
+## C++ cells
+
+C++ cells compile with emscripten 3.1.74 (clang 20), and the hub keeps its own copy of it. Code runs as WebAssembly in a worker, so a program that never ends can always be stopped.
+
+- **Build options** go in the cell's first comment lines:
+  - `// @threads 4`: how many threads the program may start. Using `std::thread` switches on 4 automatically.
+  - `// @flags -O2 -ffast-math`: compiler flags. Optimisation, `-std=`, `-D`, warnings and a few code-generation switches are allowed; anything else is refused by name.
+  - `// @args 1000000`: arguments passed to `main`.
+- **Timing and metrics.** `#include <hub/lab.h>` gives you:
+  - `hub_now_ns()`, a nanosecond clock;
+  - `hub_clock_resolution_ns()`, the step the clock really takes;
+  - `hub_metric("name", value)` and `hub_metric_unit("name", value, "ns")`, whose values appear as a **metrics** table under the output.
+- **The browser clock only ticks every ~5 µs**, so time a batch of operations and divide, never one operation. Threads also run several times slower than native code: cross-thread operations cost more in WebAssembly. Real per-event latency comes from the native lane (spec 347 phase 2).
+- **Sharing values.** Print `__NB_SET__ {"key":"answer","value":42}` to set a notebook variable. C++ cells cannot read `nb`.
+- **Availability.** C++ cells are not available in the public web edition, which has no build service. If the build service is not running, the cell says so.
+
+## C++ and Java on this machine (real speed)
+
+Add `// @lane native` to a C++ cell, or pick **Native on this machine** for C++ in the Runtime Center, and the cell compiles with `g++ -O3 -march=native` and runs here instead of in the browser. Java cells run this way by default.
+
+- **Where it runs.** In a sandbox with no internet (only its own loopback network) and no view of your files. A program is limited to 256 processes or threads, 1 GB of written files, 16 GB of memory (C++) and its time limit.
+- **How it is timed.**
+  - Runs are pinned to dedicated CPU cores, chosen per machine: on this one, CPUs 12–15, one hardware thread per core, all sharing one L3 cache.
+  - There is one cold run, then `// @repeats N` timed runs (3 by default). The table shows each metric's **median, min, max and spread** across the timed runs.
+  - A line under the table names the CPUs, flags and machine, and notes anything that makes timings wobble: a busy core, the power-saving governor, boost.
+- **The clock.** On this machine `hub_now_ns()` resolves about 20 ns, so single events can be timed, unlike the 5 µs browser clock.
+- **Latency histograms.**
+  - C++: `static hub_hist h;` then `hub_hist_record(&h, ns)` per event, then `hub_hist_report(&h, "name", "ns")`.
+  - Java: `Lab.Histogram h = new Lab.Histogram(); h.record(ns); h.report("name", "ns");`.
+  - Either way you get p50/p90/p99/p99.9/min/max/mean as metrics and a chart. The chart's count axis is compressed, so a few slow events still show beside millions of fast ones.
+- **Java warm-up.** Each run is a fresh JVM, so the code starts out interpreted. Call `Lab.warmup(iterations, () -> work())` before timing, and pick a collector with `// @jvm -XX:+UseZGC` (heap defaults to `-Xms1g -Xmx1g`).
+- **Stopping.** A program still running at the time limit (60 s per run) is stopped, and the cell says so.
 
 ## Returning HTML from a code cell
 
@@ -226,6 +260,23 @@ an isolated `cell.*` or validated `notebook.json` deliverable while its real
 tool/file/shell activity streams into the dialog. This path uses the agent's
 installed login rather than an API key. Run the hub with `python3 serve.py
 8080`; durable runs live under `<data-root>/notebook-lab/runs/<run-id>/`.
+
+### No time limit, and Stop
+
+AI generation has no time limit: a big notebook from a slow or high-effort
+model is never cut off part-way, however long the model thinks before it writes.
+Instead you can stop it yourself at any time:
+
+- **Generate notebook** and **Generate cell**: the dialog's **Cancel** button becomes **Stop**
+  while the model works. A stopped notebook draft changes nothing; a stopped
+  cell keeps whatever had streamed in so far.
+- **AI Fix**: while it works, its button shows a stop icon; click it to stop.
+  The cell is left as it was.
+- **Explain**: while it works, the comment icon becomes a stop icon.
+
+Stopping a CLI agent also ends its run on the bridge. Local model servers
+(LM Studio and similar) still give up if the model sends nothing at all for
+several minutes (10 for LM Studio); a model that is streaming is never cut off.
 
 ## Saving & export
 

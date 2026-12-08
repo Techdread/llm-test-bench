@@ -3,10 +3,10 @@ import {
   buildNotebookGenerationUserPrompt,
 } from './notebookGeneration.js';
 import { buildCellRepairPrompt, cellRepairDiagnostic } from './cellRepair.js';
-import { C_GUIDE, CLOJURE_GUIDE, currentCellText, describeNotebookVariables, HTML_NB_BRIDGE_GUIDE, JS_RETURN_GUIDE, LUA_NB_GUIDE, SQL_GUIDE, UI_CONTROL_GUIDE } from './generationContext.js';
+import { C_GUIDE, CPP_GUIDE, CLOJURE_GUIDE, currentCellText, describeNotebookVariables, HTML_NB_BRIDGE_GUIDE, JS_RETURN_GUIDE, LUA_NB_GUIDE, SQL_GUIDE, UI_CONTROL_GUIDE } from './generationContext.js';
 
 const EXTENSION = {
-  md: 'md', js: 'js', py: 'py', c: 'c', rust: 'rs', lua: 'lua', sql: 'sql', java: 'java',
+  md: 'md', js: 'js', py: 'py', c: 'c', cpp: 'cpp', rust: 'rs', lua: 'lua', sql: 'sql', java: 'java',
   go: 'go', scala: 'scala', clojure: 'clj', html: 'html', ui: 'json', chart: 'json',
 };
 
@@ -15,9 +15,10 @@ const GUIDANCE = {
   js: 'Write one JavaScript snippet. Top-level await is allowed. Use nb.set(key, value), nb.get(key), and console.log for notebook data and output. ' + JS_RETURN_GUIDE,
   py: 'Write one Python snippet runnable in Pyodide. numpy and matplotlib are preloaded. Use nb["key"] to share notebook values and print visible results.',
   c: 'Write a complete single-file C program with main(). ' + C_GUIDE,
+  cpp: 'Write a complete single-file C++20 program with int main(). ' + CPP_GUIDE,
   rust: 'Write a complete single-file Rust program with fn main() and the standard library only.',
   lua: 'Write a complete Lua 5.4 program using the standard library only. ' + LUA_NB_GUIDE,
-  java: 'Write a complete Java program with one public class and public static void main(String[] args).',
+  java: 'Write a complete Java program with one public class and public static void main(String[] args). For timing, import hub.Lab (Lab.nowNs, Lab.metric, Lab.warmup, Lab.Histogram); warm code up before timing it.',
   go: 'Write a complete Go program in package main with func main(), using the standard library only.',
   scala: 'Write a complete Scala 2.11-compatible program with an executable Main object.',
   clojure: 'Write a complete Clojure program. ' + CLOJURE_GUIDE,
@@ -26,6 +27,20 @@ const GUIDANCE = {
   chart: 'Write one valid Vega-Lite JSON specification.',
   sql: 'Write SQLite SQL, with -- comments explaining each step. ' + SQL_GUIDE,
 };
+
+// No time limits on AI generation. A big notebook from a high-effort model can
+// think silently for longer than the shared 3-minute idle watchdog, and take
+// longer than the 15-minute run limit. So neither applies: the user's Stop
+// (which cancels the run on the bridge) is the only bound. 0 = no time limit.
+// Laid over DEFAULT_AGENT_BUDGETS for the CLI-agent backend…
+export const NOTEBOOK_AGENT_BUDGET_OVERRIDES = Object.freeze({
+  maxAgentSeconds: 0,
+  idleTimeoutSeconds: 0,
+});
+
+// …and passed as `agentBudgets` when a CLI agent is picked as an ordinary
+// model, whose provider layer otherwise applies the same two limits.
+export const NOTEBOOK_CHAT_AGENT_BUDGETS = NOTEBOOK_AGENT_BUDGET_OVERRIDES;
 
 export function notebookAgentOutputFile(kind) {
   const extension = EXTENSION[kind];

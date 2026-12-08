@@ -20,8 +20,6 @@ import { ProviderSettingsDialog } from '../shared/components/ProviderSettingsDia
 import { HelpDialog } from '../shared/components/HelpDialog.js';
 import { AgentRunTrace, useCodingAgentRun } from '../shared/components/CodingAgentRun.js';
 import { ensureAppNamespace, getRoot, connectRoot, setRoot } from '../shared/services/data-root-manager.js';
-import { extractSvgText } from '../shared/services/output-sanitizer.js';
-import { paramsSignature } from '../shared/services/gen-params.js';
 import {
   peekCodeMorphReturnHandoff,
   clearCodeMorphReturnHandoff,
@@ -36,9 +34,9 @@ import { CLI_DEFAULT_MODEL, CLI_PROVIDER_PREFIX } from '../shared/services/execu
 import * as modelProviders from '../shared/services/model-providers.js';
 import { prefs, hydrateAppPrefs, setPref, setPrefs, subscribeAppPrefs } from '../shared/services/app-prefs.js';
 import * as benchmarks from './services/benchmarks.js';
-import { loadSeedPrompts, promptSetOf } from './services/promptLibrary.js';
-import { analyzeSvg, compareSvgToReference, renderSvgToCanvas } from './services/pixeldiff.js';
-import { checkAnimation } from './services/animationCheck.js';
+import { loadSeedPrompts } from './services/promptLibrary.js';
+import { analyzeSvg, compareSvgToReference } from './services/pixeldiff.js';
+import { createBatchDeps, deriveTitle, mergeBatchPrompts, stripSvgFences } from './services/batchDeps.js';
 import { exportSvgAsGif } from '../shared/services/gif-export.js';
 import { crossAppHandoffsEnabled, isPublicDistribution } from '../shared/services/distribution.js';
 import { loadDefaultAppDemo, shouldOpenAppDemo } from '../shared/services/app-demos.js';
@@ -739,40 +737,7 @@ function App() {
 
   // Prompts to offer: the harvested seed library merged with any live
   // benchmarks (keyed by slug; live data wins for submission counts/models).
-  const batchPrompts = useMemo(() => {
-    const bySlug = new Map();
-    for (const s of seedPrompts) {
-      bySlug.set(s.slug, {
-        id: s.id, slug: s.slug, title: s.title, prompt: s.prompt,
-        category: s.category, difficulty: s.difficulty,
-        set: promptSetOf(s), basedOn: s.basedOn || null,
-        tags: s.tags || [], notes: s.notes || '', source: s.source || 'seed',
-        // Harvest counts describe the private source collection, not this
-        // user's data root. Only live benchmarks count as represented here.
-        existingSubmissions: 0, submissionModels: [], hasReference: false,
-      });
-    }
-    for (const b of benchmarkList) {
-      const existing = bySlug.get(b.slug);
-      bySlug.set(b.slug, {
-        id: existing?.id,
-        slug: b.slug,
-        set: existing?.set || b.meta?.set || 'core',
-        basedOn: existing?.basedOn || b.meta?.basedOn || null,
-        title: existing?.title || deriveTitle(b.prompt, b.slug),
-        prompt: b.prompt || existing?.prompt || '',
-        category: existing?.category || b.meta?.category || 'general',
-        difficulty: existing?.difficulty || b.meta?.difficulty || 'moderate',
-        tags: existing?.tags || [],
-        notes: existing?.notes || '',
-        source: existing ? 'seed' : 'saved',
-        existingSubmissions: b.submissionCount || 0,
-        submissionModels: b.submissionModels || [],
-        hasReference: !!b.hasReference,
-      });
-    }
-    return Array.from(bySlug.values()).sort((a, b) => a.title.localeCompare(b.title));
-  }, [seedPrompts, benchmarkList]);
+  const batchPrompts = useMemo(() => mergeBatchPrompts(seedPrompts, benchmarkList), [seedPrompts, benchmarkList]);
 
   const batchModelInfo = useMemo(
     () => allModels.find(m => m.providerId === selectedProviderId && m.modelId === selectedModelId) || null,
@@ -800,93 +765,8 @@ function App() {
     };
   }, [backend, selectedAgentId, agentModels, selectedProviderId, selectedModelId, batchModelInfo]);
 
-  const batchDeps = useMemo(() => ({
-    // Creates the folder under the prompt's own slug. createBenchmark names it
-    // slugify(prompt), which for curated and animated seeds is a different
-    // folder from the one submissions are saved to.
-    ensureBenchmark: (p) => benchmarks.ensureBenchmark(rootHandle, {
-      slug: p.slug || benchmarks.slugify(p.prompt),
-      prompt: p.prompt, category: p.category, difficulty: p.difficulty,
-      set: p.set, basedOn: p.basedOn,
-    }),
-    generate: async (promptText, { onChunk, params, onStats, onAgentEvent, onAgentLive } = {}) => {
-      let final = '';
-      await openrouter.generateSvg(promptText, batchModel.providerId, batchModel.modelId, (partial) => {
-        final = stripSvgFences(partial);
-        if (!batchModel.isAgent || /<svg/i.test(final)) onChunk?.(final);
-      }, { params, onStats, onAgentEvent, onAgentLive });
-      return final;
-    },
-    validate: (svg) => validateSvg(svg),
-    heal: async ({ prompt, svg, reason, params, onChunk, onStats, onAgentEvent, onAgentLive }) => {
-      const out = await openrouter.healSvg(prompt, svg, reason, batchModel.providerId, batchModel.modelId,
-        (partial) => {
-          const stripped = stripSvgFences(partial);
-          // An agent's narration is not SVG: keep it in the trace, not the preview.
-          if (!batchModel.isAgent || /<svg/i.test(stripped)) onChunk?.(stripped);
-        }, { params, onStats, onAgentEvent, onAgentLive });
-      return stripSvgFences(out);
-    },
-    score: async (svg, slug) => {
-      let ref = null;
-      try { ref = await benchmarks.loadReference(rootHandle, slug); } catch (e) { ref = null; }
-      if (!ref) return null;
-      try { const r = await compareSvgToReference(svg, ref); return r.score; } catch (e) { return null; }
-    },
-    checkAnimation: (svg) => checkAnimation(svg, {
-      renderFrame: async (markup, size) => (await renderSvgToCanvas(markup, size, size))
-        .getContext('2d').getImageData(0, 0, size, size),
-    }),
-    save: async ({ prompt, svg, model: mdl, slug, autoScore, animation, kind, healed, healAttempts, valid, params, stats }) => {
-      const modelSlug = (mdl.label || mdl.modelId || 'manual')
-        .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
-      const submissionId = `${modelSlug}-batch-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
-      const analysis = analyzeSvg(svg);
-      const metadata = {
-        model: mdl.label || mdl.modelId || 'unknown',
-        modelId: mdl.modelId || null,
-        manualScore: 0,
-        autoScore: autoScore ?? null,
-        dimensions: null,
-        elementCount: analysis.elementCount,
-        fileSize: analysis.fileSize,
-        tags: ['ai-gen', 'batch'],
-        aiGenerated: true,
-        valid: valid !== false,
-        notes: kind === 'healed'
-          ? `Batch auto-fixed (${healAttempts} attempt${healAttempts === 1 ? '' : 's'})`
-          : 'Batch generated',
-        submittedAt: new Date().toISOString(),
-        batch: {
-          id: batchIdRef.current, kind, healed: !!healed, healAttempts: healAttempts || 0,
-          promptSet: promptSetOf(prompt),
-        },
-        // Motion check result for animated prompts: { animated, moves, motion, loops, issues, ... }.
-        animation: animation || null,
-        // What was asked for, and what actually happened — the raw material for
-        // "which settings suit this model+quant".
-        params: params && Object.keys(params).length ? params : null,
-        paramsLabel: paramsSignature(params || {}),
-        stats: stats || null,
-      };
-      await benchmarks.saveSubmission(rootHandle, slug, submissionId, svg, metadata);
-      return { id: submissionId };
-    },
-    listRuns: async () => {
-      const runs = await benchmarks.listBatchRuns(rootHandle);
-      return runs.map(r => ({
-        ...r,
-        items: r.items.map(it => ({ ...it, title: deriveTitle(it.prompt, it.slug) })),
-      }));
-    },
-    loadRunSvgs: (items) => benchmarks.loadRunSvgs(rootHandle, items),
-    hasExistingForModel: (p, mdl) => {
-      const slug = p.slug || benchmarks.slugify(p.prompt);
-      const b = benchmarkList.find(x => x.slug === slug);
-      if (!b || !b.submissionModels) return false;
-      return b.submissionModels.some(m =>
-        (mdl.modelId && m.modelId === mdl.modelId) || (mdl.label && m.model === mdl.label));
-    },
+  const batchDeps = useMemo(() => createBatchDeps({
+    rootHandle, model: batchModel, benchmarkList, batchId: () => batchIdRef.current,
   }), [batchModel, rootHandle, benchmarkList]);
 
   // Past Runs view only needs to read runs + their SVGs from disk.
@@ -1266,41 +1146,6 @@ function App() {
     `}
     <${Toast} toasts=${toasts} />
   `;
-}
-
-// Thinking models wrap their monologue in <think>…</think> ahead of the markup,
-// which used to survive into the saved SVG and fail validation. extractSvgText
-// strips think tokens and code fences, then pulls out the <svg> element.
-// Mid-stream (no closing </svg> yet) it falls back to the sanitized text, so the
-// live preview still updates.
-function stripSvgFences(text) {
-  return extractSvgText(String(text || ''));
-}
-
-// A friendly title for a benchmark prompt: the "Name:" prefix if there is one,
-// otherwise the slug title-cased.
-function deriveTitle(prompt, slug) {
-  const p = String(prompt || '').trim();
-  if (p.includes(':')) {
-    const head = p.split(':', 1)[0].trim();
-    if (head && head.length <= 40 && !head.includes('.')) return head;
-  }
-  const t = String(slug || '').replace(/-/g, ' ').trim();
-  return t ? t[0].toUpperCase() + t.slice(1) : 'Untitled';
-}
-
-// Validity check used by the batch runner to decide whether to auto-fix an SVG.
-function validateSvg(svg) {
-  const text = String(svg || '').trim();
-  if (!/<svg[\s>]/i.test(text)) return { ok: false, reason: 'No <svg> element found in the output' };
-  try {
-    const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
-    const err = doc.querySelector('parsererror');
-    if (err) return { ok: false, reason: 'SVG failed to parse: ' + (err.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200) };
-  } catch (e) {
-    return { ok: false, reason: 'SVG parse threw: ' + e.message };
-  }
-  return { ok: true, reason: '' };
 }
 
 render(html`<${App} />`, document.getElementById('app'));

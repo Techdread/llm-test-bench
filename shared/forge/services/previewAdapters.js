@@ -7,6 +7,14 @@ const NATIVE_RUNTIME_LABELS = Object.freeze({
   'python-pyodide': 'Python (Pyodide)',
 });
 
+/** Spec 347's lanes: built by serve.py's /__native service, run in a worker or on this machine. */
+const FAST_LANE_LABELS = Object.freeze({
+  'wasm-emscripten': 'C/C++ → WebAssembly (emscripten)',
+  'native-host': 'C/C++ native on this machine',
+  'jvm-host': 'Java on this machine',
+});
+export const FAST_LANE_RUNTIMES = Object.freeze(Object.keys(FAST_LANE_LABELS));
+
 /** Runtimes whose evidence comes back from a process, not from a page. */
 export const SANDBOX_RUNTIMES = Object.freeze(Object.keys(NATIVE_RUNTIME_LABELS));
 
@@ -57,6 +65,30 @@ export const PREVIEW_ADAPTERS = Object.freeze({
       adapterWarning: 'WebAssembly MIME and runtime loading are checked during validation.',
     }),
   },
+  // A C project compiled in the browser by xcc and played in a worker
+  // (shared/forge/services/cgame). Loaded lazily: compiling needs workers and
+  // the toolchain, which a node test importing this registry must not pull in.
+  'c-wasm': {
+    id: 'c-wasm',
+    label: 'C (compiled in the browser)',
+    runnable: true,
+    build: async (projectHandle, options) => {
+      const { buildCGamePreview } = await import('./cgame/preview.js');
+      return buildCGamePreview(projectHandle, options);
+    },
+  },
+  // A C project linked with real libraries (raylib, SDL2, SDL3, GLFW + GLES3,
+  // UI libraries) by the Hub's build service (serve.py /__native, lane
+  // wasm-game) and played on a canvas (shared/forge/services/cgame/emgame).
+  'c-emscripten': {
+    id: 'c-emscripten',
+    label: 'C (emscripten + libraries)',
+    runnable: true,
+    build: async (projectHandle, options) => {
+      const { buildEmGamePreview } = await import('./cgame/emgame/preview.js');
+      return buildEmGamePreview(projectHandle, options);
+    },
+  },
   native: {
     id: 'native',
     label: 'Native/archive',
@@ -78,6 +110,19 @@ export const PREVIEW_ADAPTERS = Object.freeze({
     build: async projectHandle => {
       const files = await readProjectTree(projectHandle);
       return { ok: false, reason: 'native-run', runtime: id, fileList: [...files.keys()].sort(), adapter: id };
+    },
+  }])),
+  // Spec 347's fast lanes. No page: a run pane with a latency panel. (A
+  // `<gf.h>` canvas for the WebAssembly lane is phase 4.)
+  ...Object.fromEntries(Object.entries(FAST_LANE_LABELS).map(([id, label]) => [id, {
+    id,
+    label,
+    runnable: false,
+    sandboxRunnable: true,
+    laneRunnable: true,
+    build: async projectHandle => {
+      const files = await readProjectTree(projectHandle);
+      return { ok: false, reason: 'native-run', runtime: id, lane: id, fileList: [...files.keys()].sort(), adapter: id };
     },
   }])),
   document: {
@@ -141,6 +186,8 @@ function manifestControlLabel(control) {
 
 export function inferPreviewRuntime(paths = [], stack = 'web') {
   const normalized = String(stack || 'web').toLowerCase();
+  // C runs in the browser now; a C project with no manifest still gets played.
+  if (normalized === 'c' && paths.some(path => /\.c$/i.test(path))) return 'c-wasm';
   if (normalized !== 'web') return 'native';
   if (paths.some(path => /\.wasm$/i.test(path))) return 'wasm';
   return 'static-web';
@@ -177,6 +224,16 @@ export async function readProjectManifest(projectHandle, {
 }
 
 export async function buildProjectPreview(projectHandle, options = {}) {
+  // Provisioned Three.js Forge library files load from their hub copies (see
+  // three3d/vendoredUrls.js); loaded lazily so other Forges never pay for the index.
+  if (options.externalUrlFor === undefined) {
+    const files = options.files || await readProjectTree(projectHandle);
+    options = { ...options, files };
+    if ([...files.keys()].some(p => p.startsWith('lib/'))) {
+      const { vendoredPreviewUrl } = await import('../three3d/vendoredUrls.js');
+      options.externalUrlFor = (path, file) => vendoredPreviewUrl(path, file);
+    }
+  }
   const info = await readProjectManifest(projectHandle, options);
   const adapter = PREVIEW_ADAPTERS[info.manifest.runtime] || PREVIEW_ADAPTERS['static-web'];
   const result = await adapter.build(projectHandle, { ...options, entry: info.manifest.entry });

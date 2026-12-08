@@ -1,0 +1,317 @@
+{
+  "format": "hub-prompt-catalogue/1",
+  "app": "understory-studio",
+  "context": [
+    "CATALOGUE.md"
+  ],
+  "briefs": [
+    {
+      "id": "field-radio",
+      "version": 1,
+      "title": "Field radio (hard surface)",
+      "tier": "base",
+      "target": "studio",
+      "tags": [
+        "understory",
+        "object",
+        "hard-surface"
+      ],
+      "brief": "A vintage military field radio, as in the picture.",
+      "inputs": {
+        "references": [
+          "understory-studio/catalogue/refs/field-radio.jpg"
+        ],
+        "subject": "object",
+        "rigging": "none",
+        "rounds": 1,
+        "eyes": null
+      },
+      "constraints": [
+        {
+          "id": "c1",
+          "text": "The design builds and renders at all five levels of detail without an error.",
+          "check": "probe",
+          "probe": "builds-all-levels"
+        },
+        {
+          "id": "c2",
+          "text": "The model's own final review approves the result.",
+          "check": "probe",
+          "probe": "final-review-approved"
+        },
+        {
+          "id": "c3",
+          "text": "Recognisably the subject in the reference picture, with its proportions and main parts.",
+          "check": "user"
+        },
+        {
+          "id": "c4",
+          "text": "Reads as one crafted form, not stacked primitives: no creases where parts meet, no clusters of spheres, no raised plates of colour.",
+          "check": "user"
+        },
+        {
+          "id": "c5",
+          "text": "The dials, the handset on its coiled cord and the antenna are present and placed as in the picture.",
+          "check": "user"
+        }
+      ]
+    },
+    {
+      "id": "norse-longhouse",
+      "version": 1,
+      "title": "Norse longhouse (building)",
+      "tier": "base",
+      "target": "studio",
+      "tags": [
+        "understory",
+        "object",
+        "architecture"
+      ],
+      "brief": "A Norse longhouse with a turf roof, as in the picture.",
+      "inputs": {
+        "references": [
+          "understory-studio/catalogue/refs/norse-longhouse.jpg"
+        ],
+        "subject": "object",
+        "rigging": "none",
+        "rounds": 1,
+        "eyes": null
+      },
+      "constraints": [
+        {
+          "id": "c1",
+          "text": "The design builds and renders at all five levels of detail without an error.",
+          "check": "probe",
+          "probe": "builds-all-levels"
+        },
+        {
+          "id": "c2",
+          "text": "The model's own final review approves the result.",
+          "check": "probe",
+          "probe": "final-review-approved"
+        },
+        {
+          "id": "c3",
+          "text": "Recognisably the subject in the reference picture, with its proportions and main parts.",
+          "check": "user"
+        },
+        {
+          "id": "c4",
+          "text": "Reads as one crafted form, not stacked primitives: no creases where parts meet, no clusters of spheres, no raised plates of colour.",
+          "check": "user"
+        },
+        {
+          "id": "c5",
+          "text": "The carved gable ends, the turf roof and the plank walls are present.",
+          "check": "user"
+        }
+      ]
+    },
+    {
+      "id": "raccoon",
+      "version": 1,
+      "title": "Chubby raccoon (organic, markings)",
+      "tier": "advanced",
+      "target": "studio",
+      "tags": [
+        "understory",
+        "object",
+        "organic",
+        "markings"
+      ],
+      "brief": "A chubby cartoon raccoon standing upright, as in the picture.",
+      "inputs": {
+        "references": [
+          "understory-studio/catalogue/refs/raccoon.jpg"
+        ],
+        "subject": "object",
+        "rigging": "none",
+        "rounds": 1,
+        "eyes": null
+      },
+      "constraints": [
+        {
+          "id": "c1",
+          "text": "The design builds and renders at all five levels of detail without an error.",
+          "check": "probe",
+          "probe": "builds-all-levels"
+        },
+        {
+          "id": "c2",
+          "text": "The model's own final review approves the result.",
+          "check": "probe",
+          "probe": "final-review-approved"
+        },
+        {
+          "id": "c3",
+          "text": "Recognisably the subject in the reference picture, with its proportions and main parts.",
+          "check": "user"
+        },
+        {
+          "id": "c4",
+          "text": "Reads as one crafted form, not stacked primitives: no creases where parts meet, no clusters of spheres, no raised plates of colour.",
+          "check": "user"
+        },
+        {
+          "id": "c5",
+          "text": "The dark face mask, the pale belly and the ringed tail are present.",
+          "check": "user"
+        }
+      ]
+    },
+    {
+      "id": "astronaut",
+      "version": 1,
+      "title": "Chibi astronaut (character)",
+      "tier": "advanced",
+      "target": "studio",
+      "tags": [
+        "understory",
+        "character",
+        "mixed"
+      ],
+      "brief": "A chibi astronaut in an orange and white suit, as in the picture.",
+      "inputs": {
+        "references": [
+          "understory-studio/catalogue/refs/astronaut.jpg"
+        ],
+        "subject": "character",
+        "rigging": "none",
+        "rounds": 1,
+        "eyes": null
+      },
+      "constraints": [
+        {
+          "id": "c1",
+          "text": "The design builds and renders at all five levels of detail without an error.",
+          "check": "probe",
+          "probe": "builds-all-levels"
+        },
+        {
+          "id": "c2",
+          "text": "The model's own final review approves the result.",
+          "check": "probe",
+          "probe": "final-review-approved"
+        },
+        {
+          "id": "c3",
+          "text": "Recognisably the subject in the reference picture, with its proportions and main parts.",
+          "check": "user"
+        },
+        {
+          "id": "c4",
+          "text": "Reads as one crafted form, not stacked primitives: no creases where parts meet, no clusters of spheres, no raised plates of colour.",
+          "check": "user"
+        },
+        {
+          "id": "c5",
+          "text": "The helmet with its dark visor, the backpack and the orange suit bands are present.",
+          "check": "user"
+        }
+      ]
+    },
+    {
+      "id": "insect-creature",
+      "version": 1,
+      "title": "Insect creature (thin limbs)",
+      "tier": "flagship",
+      "target": "studio",
+      "tags": [
+        "understory",
+        "object",
+        "organic",
+        "creature"
+      ],
+      "brief": "An upright insect creature with long thin limbs, as in the picture.",
+      "inputs": {
+        "references": [
+          "understory-studio/catalogue/refs/insect-creature.jpg"
+        ],
+        "subject": "object",
+        "rigging": "none",
+        "rounds": 1,
+        "eyes": null
+      },
+      "constraints": [
+        {
+          "id": "c1",
+          "text": "The design builds and renders at all five levels of detail without an error.",
+          "check": "probe",
+          "probe": "builds-all-levels"
+        },
+        {
+          "id": "c2",
+          "text": "The model's own final review approves the result.",
+          "check": "probe",
+          "probe": "final-review-approved"
+        },
+        {
+          "id": "c3",
+          "text": "Recognisably the subject in the reference picture, with its proportions and main parts.",
+          "check": "user"
+        },
+        {
+          "id": "c4",
+          "text": "Reads as one crafted form, not stacked primitives: no creases where parts meet, no clusters of spheres, no raised plates of colour.",
+          "check": "user"
+        },
+        {
+          "id": "c5",
+          "text": "Six limbs, the antennae and the folded wings are present and attached to the body.",
+          "check": "user"
+        }
+      ]
+    },
+    {
+      "id": "spear-knight",
+      "version": 1,
+      "title": "Plumed knight with a spear (armoured character)",
+      "tier": "flagship",
+      "target": "studio",
+      "tags": [
+        "understory",
+        "character",
+        "armour"
+      ],
+      "brief": "A plumed knight in plate armour holding a spear, as in the picture.",
+      "inputs": {
+        "references": [
+          "understory-studio/catalogue/refs/spear-knight.jpg"
+        ],
+        "subject": "character",
+        "rigging": "none",
+        "rounds": 1,
+        "eyes": null
+      },
+      "constraints": [
+        {
+          "id": "c1",
+          "text": "The design builds and renders at all five levels of detail without an error.",
+          "check": "probe",
+          "probe": "builds-all-levels"
+        },
+        {
+          "id": "c2",
+          "text": "The model's own final review approves the result.",
+          "check": "probe",
+          "probe": "final-review-approved"
+        },
+        {
+          "id": "c3",
+          "text": "Recognisably the subject in the reference picture, with its proportions and main parts.",
+          "check": "user"
+        },
+        {
+          "id": "c4",
+          "text": "Reads as one crafted form, not stacked primitives: no creases where parts meet, no clusters of spheres, no raised plates of colour.",
+          "check": "user"
+        },
+        {
+          "id": "c5",
+          "text": "The plumed helmet, the plate armour and the spear are present, and the spear is held in the hand.",
+          "check": "user"
+        }
+      ]
+    }
+  ]
+}

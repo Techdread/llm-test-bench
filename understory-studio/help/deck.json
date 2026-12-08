@@ -3,7 +3,7 @@
   "title": "Understory Studio — Help",
   "generatedFrom": "HELP.md",
   "generatedBy": "help-decks",
-  "generatedAt": "2026-11-07T12:59:28.874Z",
+  "generatedAt": "2026-11-22T21:23:05.539Z",
   "slides": [
     {
       "kind": "title",
@@ -19,12 +19,12 @@
     {
       "kind": "text",
       "title": "Examples",
-      "html": "<p>Five finished assets ship with the app, each built from one reference picture\nin a real run: a rigged and animated astronaut, a field radio, a Norse\nlonghouse, a knight and an insect creature. They are under <strong>Examples</strong> on the\nProjects tab. With no data root connected, the astronaut opens on its own, so\nthere is always something on screen to turn, light, inspect at every level of\ndetail and export, even before you have picked a model.</p>\n<p>Opening an example starts a <strong>new project</strong>: its reference, versions and review\ncome with it, and <strong>Generate</strong> refines it with your model. With a data root\nconnected, that refinement is saved as a project of your own. The bundled\nexample itself never changes. Examples have no <strong>Runs</strong> log; only the finished\nversions were kept.</p>"
+      "html": "<p>Five finished assets ship with the app, each built from one reference picture\nin a real run: a rigged and animated astronaut, a field radio, a Norse\nlonghouse, a knight and an insect creature. They are under <strong>Examples</strong> on the\nProjects tab. With no saved projects yet, the astronaut opens on its own, so\nthere is always something on screen to turn, light, inspect at every level of\ndetail and export, even before you have picked a model.</p>\n<p>Opening an example starts a <strong>new project</strong>: its reference, versions and review\ncome with it, and <strong>Generate</strong> refines it with your model. With a data root\nconnected, that refinement is saved as a project of your own. The bundled\nexample itself never changes. Examples have no <strong>Runs</strong> log; only the finished\nversions were kept.</p>"
     },
     {
       "kind": "text",
       "title": "Quick start",
-      "html": "<ol>\n<li>Pick a <strong>provider and model</strong> in the toolbar. Vision-capable models do much\nbetter — the review step is the point, and it needs a model that can see.\nCLI agents (Claude Code, Codex, Antigravity, Devin, Cursor) work too; the hub\nstages your images as files for them.</li>\n<li><strong>Connect a data root</strong> (folder icon) if you want projects saved. Without one\neverything still works, but nothing survives closing the tab.</li>\n<li><strong>Studio</strong> tab → give it 1–3 reference pictures, any of three ways:<ul>\n<li>drop them on the reference panel, or click it to browse;</li>\n<li><strong>Choose from WAN2GP</strong> (also the WAN2GP button in the toolbar) — picks from\nthe images this hub&#39;s WAN2GP node has already generated;</li>\n<li>send one in from another lab: Game Art Studio, Identity Studio, the\nInpaint/Outpaint Canvas, Style Atlas and Composition Studio all offer\n<strong>Send to Understory Studio</strong> on an image. The sender&#39;s prompt is dropped\ninto your brief if you have not written one.</li>\n</ul>\n</li>\n<li>Choose a <strong>subject</strong> — Object, Character, or Scene — write a short brief, and\npick how many automatic refinements you&#39;ll allow.</li>\n<li><strong>Generate &amp; review</strong> — from the brief panel or the toolbar. While a run is\ngoing, the same button is <strong>Stop</strong>, on every tab.</li>\n</ol>"
+      "html": "<ol>\n<li>Pick a <strong>provider and model</strong> in the toolbar. Vision-capable models do much\nbetter — the review step is the point, and it needs a model that can see.\nCLI agents (Claude Code, Codex, Antigravity, Devin, Cursor) work too; the hub\nstages your images as files for them.</li>\n<li><strong>Connect a data root</strong> (folder icon) if you want projects saved. Without one\neverything still works, but nothing survives closing the tab.</li>\n<li><strong>Studio</strong> tab → give it 1–3 reference pictures, any of three ways:<ul>\n<li>drop them on the reference panel, or click it to browse;</li>\n<li><strong>Choose a generated image</strong> (also <strong>Images</strong> in the toolbar) — picks from\nevery picture the hub&#39;s image apps have saved (Cute Animals, Game Art\nStudio, Character Mesh Foundry, Identity Studio, Inpaint/Outpaint, Style\nAtlas, Game Skin Studio, Amphibian &amp; Reptile Explorer) plus the recent\nhistory of both WAN2GP GPUs. Use <strong>Source</strong> to narrow it to one app or GPU;</li>\n<li>send one in from another lab: Game Art Studio, Identity Studio, the\nInpaint/Outpaint Canvas, Style Atlas and Composition Studio all offer\n<strong>Send to Understory Studio</strong> on an image. The sender&#39;s prompt is dropped\ninto your brief if you have not written one.</li>\n</ul>\n</li>\n<li>Choose a <strong>subject</strong> — Object, Character, or Scene — write a short brief, and\npick how many automatic refinements you&#39;ll allow.</li>\n<li><strong>Generate &amp; review</strong> — from the brief panel or the toolbar. While a run is\ngoing, the same button is <strong>Stop</strong>, on every tab.</li>\n</ol>"
     },
     {
       "kind": "text",
@@ -90,6 +90,16 @@
       "kind": "text",
       "title": "Runs",
       "html": "<p>Every generation, repair and review call, with its prompt, its images <strong>in the\norder they were sent</strong>, the raw response, timing and status. Failed and\ncancelled calls are kept — those are the ones worth reading.</p>\n<p>Responses are stored <em>before</em> parsing, so a malformed answer, a reasoning-only\nreply or a truncated response is still inspectable.</p>"
+    },
+    {
+      "kind": "text",
+      "title": "Catalogue",
+      "html": "<p>The <strong>Catalogue</strong> tab holds a fixed set of six briefs, each a reference\npicture with set options: a field radio, a Norse longhouse, a raccoon, an\nastronaut, an insect creature and a plumed knight. They are the same in\nUnderstory Studio and Understory Studio v2, so you can compare models, and the\ntwo apps, on identical inputs.</p>"
+    },
+    {
+      "kind": "text",
+      "title": "Catalogue (cont.)",
+      "html": "<ul>\n<li>Tick briefs and press <strong>Run</strong>. They run one after another with the model in\nthe toolbar. Nothing runs unless you press it.</li>\n<li><strong>Pause</strong> holds the run before its next model call (a call already running\nfinishes first); <strong>Resume</strong> carries on. <strong>Stop</strong>, here or in the toolbar,\nends the whole queue.</li>\n<li>Each run builds a <strong>new project</strong>, named after the brief and the model, so\nyou can open it, inspect it and refine it like any other.</li>\n<li>Every run is recorded in your data root under <code>catalogue-runs/</code> and never\noverwritten, including failed and stopped ones. A run shows the model, the\ndate, whether its own review approved it, and how many of its checks are met.</li>\n<li>Two checks are automatic: it built all five levels, and the model&#39;s own last\nreview approved it. That second one is the model judging itself, so read it\nwith care. The other three are yours: open a run and mark them <strong>Met</strong> or\n<strong>Not met</strong>.</li>\n<li>Each run also records which <strong>design contract</strong> built it: 1 for Understory\nStudio, 2.1 for v2.</li>\n</ul>"
     },
     {
       "kind": "text",

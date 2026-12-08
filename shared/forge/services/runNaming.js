@@ -12,13 +12,17 @@ export function readableRunId({ now, suffix, backend, modelId, modelName, agentI
   return `${stamp}_run-${now}-${suffix}_${label}`;
 }
 
+/** A run's start time in epoch ms: the `run-<ms>-` stamp every run ID carries
+ * (legacy and readable alike), else forge.json's createdAt, else 0. */
+export function runStartedAt(run = {}) {
+  const match = String(run.runId ?? '').match(/(?:^|_)run-(\d+)-/);
+  if (match) return Number(match[1]);
+  return Date.parse(run.meta?.createdAt) || 0;
+}
+
 /** Compare old and readable IDs by start time, independent of timezone or label. */
 export function compareRunsNewestFirst(a, b) {
-  const time = run => {
-    const match = String(run.runId).match(/(?:^|_)run-(\d+)-/);
-    return match ? Number(match[1]) : (Date.parse(run.meta?.createdAt) || 0);
-  };
-  return time(b) - time(a) || String(b.runId).localeCompare(String(a.runId));
+  return runStartedAt(b) - runStartedAt(a) || String(b.runId).localeCompare(String(a.runId));
 }
 
 /** Run IDs are opaque: bridge recovery accepts both legacy and readable folders. */

@@ -1,7 +1,7 @@
 import { html } from 'htm/preact';
 import { useEffect, useState } from 'preact/hooks';
 
-import { resolveShowcaseRoute, showcaseBackHref } from '../services/showcase.js';
+import { resolveShowcaseRoute, showcaseBackHref, showcaseFramed } from '../services/showcase.js';
 
 // What a showcase tile opens: the piece running full-size, with a thin bar
 // naming it and the model that made it. The prompt and code are one click
@@ -12,6 +12,22 @@ import { resolveShowcaseRoute, showcaseBackHref } from '../services/showcase.js'
 // SVG image), the same one its Create view uses. `item` is a showcase payload
 // from resolveShowcaseRoute(); while it is still loading, pass null.
 export function ShowcaseLanding({ id, item, onOpenCreate, children }) {
+  const framed = showcaseFramed();
+  useEffect(() => {
+    if (!framed) return undefined;
+    document.documentElement.classList.add('showcase-framed');
+    return () => document.documentElement.classList.remove('showcase-framed');
+  }, [framed]);
+  if (framed) {
+    return html`
+    <div class="showcase-landing">
+      <div class="showcase-landing-stage">
+        ${item
+          ? children
+          : html`<div class="showcase-landing-loading"><i class="fa-solid fa-spinner fa-spin"></i></div>`}
+      </div>
+    </div>`;
+  }
   return html`
     <div class="showcase-landing">
       <header class="showcase-landing-bar">

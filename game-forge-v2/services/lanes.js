@@ -70,7 +70,8 @@ export function laneValidationErrors(value, existing = []) {
 
 export async function loadSeedLanes() {
   if (seedsCache) return seedsCache;
-  const response = await fetch('./data/lanes.json');
+  // Module-relative, so the Batch API's headless page (/batch-api/host.html) finds it too.
+  const response = await fetch(new URL('../data/lanes.json', import.meta.url));
   if (!response.ok) throw new Error(`Lane seeds failed to load (${response.status})`);
   const data = await response.json();
   seedsCache = (data.lanes || []).map(lane => normalizeLane(lane, { source: 'seed' }));

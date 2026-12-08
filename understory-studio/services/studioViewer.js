@@ -365,7 +365,12 @@ export function createStudioViewer(canvas, { onStats = () => {}, onAnimation = (
     grid.scale.setScalar(Math.max(0.1, size / 12));
     grid.position.y = fullBounds.min.y - 0.01;
     draw();
-    return { objects: recipe.objects.map(object => object.name), rigged: animatedModels.size > 0 };
+    return {
+      objects: recipe.objects.map(object => object.name),
+      rigged: animatedModels.size > 0,
+      // Triangles per detail level, for catalogue runs' "builds all levels" check.
+      levels: Object.fromEntries([...models].map(([id, model]) => [id, model.userData.triangles])),
+    };
   }
 
   /** Release the loaded design and leave an empty studio behind.

@@ -1,0 +1,267 @@
+{
+  "schema": 1,
+  "slides": [
+    {
+      "layout": "hero-title",
+      "animation": "ai-core",
+      "theme": "neuroviz",
+      "duration": 10,
+      "eyebrow": "neuroviz.uk · HoloDeck",
+      "title": "Tools that put language models to real work.",
+      "body": "Twelve browser apps for testing what models can build, followed by Act II: the best things they built, on five Platonic solids. Click a face to play one.",
+      "bullets": [
+        "Runs in your browser, with no account",
+        "Bring your own model: OpenRouter, LM Studio or another local server",
+        "Every generation in Act II is real model output, published unedited"
+      ],
+      "linkLabel": "Open neuroviz.uk →",
+      "linkUrl": "index.html",
+      "codeTitle": "",
+      "code": "",
+      "itemId": ""
+    },
+    {
+      "layout": "feature-spotlight",
+      "animation": "neural-lattice",
+      "theme": "neuroviz",
+      "duration": 12,
+      "eyebrow": "Flagship · prompt-driven notebook",
+      "title": "Notebook Lab",
+      "body": "Describe an analysis, a simulation or a 3D scene. The model writes cells that run in the page, and you steer them with live controls.",
+      "bullets": [
+        "Markdown, interactive controls and three.js scenes in one notebook",
+        "Tutorials include a 3D solar-system flyby past Saturn",
+        "Python, JavaScript and SQL cells run in the browser"
+      ],
+      "linkLabel": "Open Notebook Lab →",
+      "linkUrl": "notebook-lab/",
+      "codeTitle": "sketch :: what a generated cell looks like",
+      "code": "// A controls cell and a scene cell, as a model might write them\nnb.controls({\n  follow: nb.select(['Sun', 'Saturn', 'Titan'], 'Saturn'),\n  speed:  nb.slider(0.1, 5, 1),\n});\n\n+ const saturn = planet({ radius: 2.4, bands: 14 });\n+ const rings  = ringDisk({ inner: 3.1, outer: 5.8 });\n+ scene.add(saturn, rings);\n+ camera.follow(nb.get('follow'));\n> moving a control re-runs only the cells that read it",
+      "itemId": ""
+    },
+    {
+      "layout": "code-to-sim",
+      "animation": "ai-core",
+      "theme": "neuroviz",
+      "duration": 18,
+      "eyebrow": "Prompt Gallery · real output · click the right screen to play",
+      "title": "One prompt → a running simulation",
+      "body": "Left: the opening of the model's own code. Right: the same file, running in a sandbox.",
+      "bullets": [],
+      "linkLabel": "",
+      "linkUrl": "",
+      "codeTitle": "",
+      "code": "",
+      "itemId": "cloth-physics-simulator-advanced"
+    },
+    {
+      "layout": "feature-spotlight",
+      "animation": "agent-swarm",
+      "theme": "gold",
+      "duration": 12,
+      "eyebrow": "Agentic multi-file builders",
+      "title": "Game Forge & VR Forge",
+      "body": "Give a model tools and a budget, and it writes a complete multi-file game or a WebXR world. The forge then runs the result and checks it.",
+      "bullets": [
+        "Game Forge: 339 briefs, from 1980 arcade classics to modern indies",
+        "VR Forge: 31 VR game and simulation briefs for Quest 3",
+        "Next: a whole game written by an agent, playable here"
+      ],
+      "linkLabel": "Open Game Forge →",
+      "linkUrl": "game-forge-v2/",
+      "codeTitle": "sketch :: the agent loop",
+      "code": "// The model works through tool calls until the build passes or the budget ends\nwhile (budget.left()) {\n  const call = await model.nextToolCall(brief, files);\n+ if (call.name === 'write_file') files.write(call.path, call.text);\n+ if (call.name === 'run_project') {\n+   const report = await harness.run(files);   // boots it, reads errors\n+   if (report.ok) break;\n+ }\n}\n> every run is kept: passed, failed or stopped",
+      "itemId": ""
+    },
+    {
+      "layout": "code-to-sim",
+      "animation": "agent-swarm",
+      "theme": "gold",
+      "duration": 20,
+      "eyebrow": "Game Forge · a complete multi-file game · click to play",
+      "title": "A strategy game, written by an agent",
+      "body": "The model wrote every file of this project; the forge ran and checked it. Left: its largest script.",
+      "bullets": [],
+      "linkLabel": "",
+      "linkUrl": "",
+      "codeTitle": "",
+      "code": "",
+      "itemId": "dune-2"
+    },
+    {
+      "layout": "feature-spotlight",
+      "animation": "mesh-forge",
+      "theme": "cyber",
+      "duration": 12,
+      "eyebrow": "Pictures → 3D asset studio",
+      "title": "Understory Studio",
+      "body": "One to three reference pictures in; an editable 3D asset out, which a vision model compares against your pictures and corrects.",
+      "bullets": [
+        "Five levels of detail and procedural materials",
+        "Characters get a working skeleton and 87 animations",
+        "GLB export"
+      ],
+      "linkLabel": "Open Understory Studio →",
+      "linkUrl": "understory-studio/",
+      "codeTitle": "sketch :: the review loop",
+      "code": "// Build from a design spec, render, compare with the references, fix\nlet asset = compile(spec, { lods: 5 });\nfor (let round = 1; round <= rounds; round++) {\n+ const views = renderTurntable(asset);\n+ const review = await visionModel.compare(references, views);\n+ if (review.matches) break;\n+ spec = applyFixes(spec, review.fixes);\n+ asset = compile(spec, { lods: 5 });\n}\n> export: GLB with skeleton and animations",
+      "itemId": ""
+    },
+    {
+      "layout": "code-morph",
+      "animation": "morph-helix",
+      "theme": "purple",
+      "duration": 16,
+      "eyebrow": "Write → run → observe → retry",
+      "title": "Code Morph Lab",
+      "body": "Watch a model write code, run it, read what went wrong and try again, in HTML/JavaScript or in Python through Pyodide.",
+      "bullets": [
+        "A closed edit → run → observe → retry loop",
+        "Every iteration kept, with a diff to the last",
+        "Start from any Prompt Gallery or SVG Bench result"
+      ],
+      "linkLabel": "Open Code Morph Lab →",
+      "linkUrl": "code-morph-lab-v3/",
+      "codeTitle": "sketch :: three iterations",
+      "code": "# Iteration 1: first draft\ndef simulate(n):\n    return [(i, i * 0.5) for i in range(n)]\n> run: the particles never move\n---\n# Iteration 2: the model adds velocity\n+ def step(pts, vel, dt=0.016):\n+     return [(p[0] + v[0] * dt, p[1] + v[1] * dt) for p, v in zip(pts, vel)]\n> run: they move, but ignore gravity\n---\n# Iteration 3: vectorised with NumPy, gravity added\n+ import numpy as np\n+ def step(pos, vel, dt=0.016):\n+     vel = vel + gravity(pos) * dt\n+     return pos + vel * dt, vel\n✓ run: matches the brief",
+      "itemId": ""
+    },
+    {
+      "layout": "feature-spotlight",
+      "animation": "neural-lattice",
+      "theme": "pink",
+      "duration": 12,
+      "eyebrow": "Benches and developer labs",
+      "title": "Benches & visual dev tools",
+      "body": "Compare what real models produce for the same prompt, across web apps, SVG art and p5.js sketches, plus labs for C memory, ASTs, SQL and algorithms.",
+      "bullets": [
+        "Prompt Gallery, p5 Sketch Gallery and SVG Generation Bench",
+        "C Machine Lab, Algorithm Visualizer and SQL Playground",
+        "AST Explorer & Refactor Lab"
+      ],
+      "linkLabel": "Browse the showcase →",
+      "linkUrl": "showcase.html",
+      "codeTitle": "sketch :: one prompt, many models",
+      "code": "// The same prompt goes to every model; results are kept side by side\nfor (const model of models) {\n  const result = await generate(model, prompt);\n+ gallery.save({ prompt, model, result, at: new Date() });\n}\n> you rate them; the best go to the showcase",
+      "itemId": ""
+    },
+    {
+      "layout": "app-grid",
+      "animation": "constellation",
+      "theme": "neuroviz",
+      "duration": 16,
+      "eyebrow": "All 12 apps · next: Act II",
+      "title": "Explore neuroviz.uk",
+      "body": "Every app runs in your browser. Continue into Act II to spin the five solids and play what the models built.",
+      "bullets": [],
+      "linkLabel": "Connect a model →",
+      "linkUrl": "settings.html",
+      "codeTitle": "",
+      "code": "",
+      "itemId": ""
+    }
+  ],
+  "solids": [
+    {
+      "shape": "tetrahedron",
+      "name": "Tetrahedron",
+      "subtitle": "Featured",
+      "category": "FEATURED · LIVE",
+      "description": "Four favourites: two complete strategy games written by Claude Code in Game Forge, and two Prompt Gallery simulations.",
+      "theme": "gold",
+      "accent": "#ffc86b",
+      "secondary": "#f97316",
+      "faces": [
+        { "itemId": "dune-2", "label": "Dune II" },
+        { "itemId": "age-of-empires" },
+        { "itemId": "black-hole-expedition" },
+        { "itemId": "cloth-physics-simulator-advanced", "label": "Cloth Physics" }
+      ]
+    },
+    {
+      "shape": "cube",
+      "name": "Cube",
+      "subtitle": "Simulations",
+      "category": "PROMPT GALLERY · SIMULATIONS",
+      "description": "Six simulations and tools, each built from one prompt by one model.",
+      "theme": "neuroviz",
+      "accent": "#70a7ff",
+      "secondary": "#a886ff",
+      "faces": [
+        { "itemId": "airport-operations-simulator", "label": "Airport Ops", "compareWith": "airport-operations-simulator-2" },
+        { "itemId": "fed-chair-monetary-policy", "label": "Fed Chair" },
+        { "itemId": "planet-simulator" },
+        { "itemId": "neon-glassblowing-studio", "label": "Glassblowing", "compareWith": "neon-glassblowing-studio-2" },
+        { "itemId": "crt-post-processing-advanced", "label": "CRT Effects" },
+        { "itemId": "chess-with-ai" }
+      ]
+    },
+    {
+      "shape": "octahedron",
+      "name": "Octahedron",
+      "subtitle": "Games & worlds",
+      "category": "PROMPT GALLERY · GAMES",
+      "description": "Eight games and 3D scenes, from cloud models and from models running on a home GPU.",
+      "theme": "cyber",
+      "accent": "#76e0ad",
+      "secondary": "#38bdf8",
+      "faces": [
+        { "itemId": "tetris" },
+        { "itemId": "canvas-asteroids" },
+        { "itemId": "tower-defense" },
+        { "itemId": "ascii-roguelike" },
+        { "itemId": "neon-city-flythrough", "label": "Neon City" },
+        { "itemId": "fractal-tunnel" },
+        { "itemId": "lava-planet" },
+        { "itemId": "mini-planet" }
+      ]
+    },
+    {
+      "shape": "dodecahedron",
+      "name": "Dodecahedron",
+      "subtitle": "SVG Bench",
+      "category": "SVG GENERATION BENCH",
+      "description": "Twelve vector illustrations, each written as SVG code by a model from a one-line prompt.",
+      "theme": "pink",
+      "accent": "#f17bb6",
+      "secondary": "#a886ff",
+      "faces": [
+        { "itemId": "pelican-bike", "label": "Pelican on a Bike" },
+        { "itemId": "owl-eyes" },
+        { "itemId": "vr-headset" },
+        { "itemId": "eiffel-tower" },
+        { "itemId": "tree-frog" },
+        { "itemId": "hedgehog" },
+        { "itemId": "brain-lightbulb" },
+        { "itemId": "lighthouse" },
+        { "itemId": "gold-medal" },
+        { "itemId": "origami-crane" },
+        { "itemId": "red-panda" },
+        { "itemId": "blue-whale" }
+      ]
+    },
+    {
+      "shape": "icosahedron",
+      "name": "Icosahedron",
+      "subtitle": "Compare & sketch",
+      "category": "SAME PROMPT · DIFFERENT MODELS",
+      "description": "Second opinions on the same prompts, p5.js sketches and more. Faces fill up as new generations are published.",
+      "theme": "purple",
+      "accent": "#a886ff",
+      "secondary": "#f17bb6",
+      "faces": [
+        { "itemId": "neon-glassblowing-studio-2", "label": "Glassblowing · Astra", "compareWith": "neon-glassblowing-studio-3" },
+        { "itemId": "neon-glassblowing-studio-3", "label": "Glassblowing · Argon", "compareWith": "neon-glassblowing-studio" },
+        { "itemId": "airport-operations-simulator-2", "label": "Airport Ops · Sol", "compareWith": "airport-operations-simulator" },
+        { "itemId": "house-with-solar-panels", "label": "Solar House · Opus", "compareWith": "solar-house" },
+        { "itemId": "solar-house", "label": "Solar House · Astra", "compareWith": "house-with-solar-panels" },
+        { "itemId": "fourier-drawing-machine", "label": "Fourier Drawing" },
+        { "itemId": "barnes-hut-galaxy-forge", "label": "Galaxy Forge" },
+        { "itemId": "terrain-painter" },
+        { "itemId": "exploding-modular-cube", "label": "Exploding Cube" },
+        { "itemId": "recursive-seasonal-tree", "label": "Seasonal Tree" },
+        { "itemId": "rocket-ship" }
+      ]
+    }
+  ]
+}

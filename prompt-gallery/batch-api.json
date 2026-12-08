@@ -1,0 +1,22 @@
+{
+  "id": "prompt-gallery",
+  "title": "Prompt Gallery",
+  "summary": "One model builds a standalone HTML page for each library prompt. Each page runs in the sandbox (console errors, timeouts). Mode quick saves it; runtime-heal asks the same model to fix runtime errors; verified derives an acceptance checklist, audits the page against it and repairs failed checks.",
+  "item": "one HTML generation per prompt (more with heal or repair rounds)",
+  "promptFields": ["id", "title", "set", "category", "tags"],
+  "promptSets": ["core", "advanced", "flagship"],
+  "viewUrl": "/prompt-gallery/#/runs",
+  "results": "Saved as gallery generations (prompt-gallery data folder), tagged batch.launchedBy = api and batch.apiJobId. Each item's result: savedIds, healed, runStatus (sandbox errors / timeout); verified mode adds verdict (verified, warned, no_progress) and repairRounds.",
+  "options": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "mode": { "type": "string", "enum": ["quick", "runtime-heal", "verified"], "default": "quick", "description": "quick: generate and save. runtime-heal: fix sandbox errors. verified: checklist, audit and repair." },
+      "healAttempts": { "type": "integer", "default": 1, "minimum": 1, "maximum": 5, "description": "runtime-heal: fix attempts per prompt." },
+      "maxRepairRounds": { "type": "integer", "default": 1, "minimum": 0, "maximum": 5, "description": "verified: repair rounds after a failed audit." },
+      "skipExisting": { "type": "boolean", "default": false, "description": "Skip prompts this model already has a generation for." },
+      "delayMs": { "type": "integer", "default": 0, "minimum": 0, "maximum": 600000, "description": "Wait between prompts." },
+      "apiRetries": { "type": "integer", "default": 1, "minimum": 0, "maximum": 5, "description": "Retries when a model call fails." }
+    }
+  }
+}

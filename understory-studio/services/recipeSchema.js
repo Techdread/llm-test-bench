@@ -21,6 +21,10 @@
 
 import { validateHumanoid } from './humanoid.js';
 
+/** The design contract this app defines — v1. Understory Studio v2 is 2.x.
+ *  Recorded on saved versions and catalogue runs so the two can be compared. */
+export const DESIGN_CONTRACT_VERSION = 1;
+
 export const RECIPE_GUIDE = `Write a JavaScript function BODY (no imports, exports, DOM, network, or THREE).
 The function receives api.random() (seeded) and returns a JSON-serializable design:
 {name:"Asset title",materials:{wood:{color:"#865331",roughness:0.8,metalness:0}},objects:[

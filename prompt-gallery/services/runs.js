@@ -14,7 +14,7 @@ import { ratingOf } from './rating.js';
 // ("space-shooter", "tower-defense"). That beats the prompt's first line, which
 // shares a boilerplate lead-in across prompts and reads identically once
 // truncated in a list. A leading ordinal like "01-" is dropped.
-function deriveSubject(g) {
+export function deriveSubject(g) {
   const folder = String(g.folderId || g.id || '');
   const cleaned = folder.replace(/^\d+[-_](?=.)/, '');
   const title = humanizeFolderName(cleaned || folder).trim();

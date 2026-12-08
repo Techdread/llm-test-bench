@@ -88,8 +88,26 @@ Some games come in three levels of detail, chosen with the switch on the card:
 
 Brief and Design doc describe an **original game** in the same genre, with its
 own world, characters, art and levels, inspired by the library game. So they
-have their own titles and build into their own run folders. Smaller models do
-better with more detail and a fixed scope; the build order means a model that
+have their own titles and build into their own run folders. Ten games have
+levels so far:
+
+| Library game | Brief and Design doc |
+|---|---|
+| Pac-Man | Lantern Burrow |
+| After Burner | Kestrel Rush |
+| Sonic the Hedgehog | Rollick |
+| Diablo | Emberdeep |
+| Hades | Undertide |
+| Dragon's Lair | Clockwork Keep |
+| Dune II | Saltwind |
+| Doom (Web) | Coldiron Station |
+| Myst | Lumen Isle (built with three.js) |
+| StarCraft | Riftfall |
+
+Where a level hands the model data, such as mazes, sector maps, platformer
+stages, strategy maps, scene timings, adventure node graphs or boon tables,
+Game Forge's tests check it, so a level is never impossible to finish. Smaller
+models do better with more detail and a fixed scope; the build order means a model that
 runs out of budget still leaves a working game. Levels live in `data/levels/`:
 `index.json` lists them, and each level is a Markdown file. Editing a level with
 the pencil saves your version in your library; it still shows in the card's
@@ -232,7 +250,22 @@ benchmark table and is deliberately not styled as one.
 
 ## Batch builds
 
-Open **Batch** to run selected games sequentially with the current in-app model or a local Claude Code, Codex or Antigravity CLI. A CLI batch can optionally name a CLI model; leave it empty to use that CLI’s default. Every game remains an independent append-only run with its own trace, budgets and validation evidence. **Skip existing** matches the complete executor identity. CLI batches require the Hub’s `serve.py` agent bridge.
+Open **Batch** to build selected games one after another with the current in-app model or a local CLI agent (Claude Code, Codex, Antigravity and the others). A CLI batch can optionally name a CLI model; leave it empty to use that CLI’s default. Every game remains an independent append-only run with its own trace, budgets and validation evidence. **Skip existing** matches the complete executor identity. CLI batches require the Hub’s `serve.py` agent bridge.
+
+The batch starts in the **Batches** tab and keeps running whichever tab you are on. The tab shows its progress (`▶ 12/40`), and so does the browser tab title.
+
+- **Review at any time.** Every batch is saved to `game-forge-v2/batches/<id>/batch.json` and updated after every game, so it is still there after a reload or days later. Each row shows the game’s status, screenshot, files, time, cost and error. **Open** (or **Watch** for the game being built) jumps to that exact run in Runs.
+- **Pause after this game** lets the game in flight finish, then stops. **Stop now** cancels the game in flight; Resume builds it again.
+- **Usage / credit limits pause the batch.** When a CLI prints its usage-limit notice, or the provider answers out of credits / rate limited (HTTP 402 or 429), the batch pauses. It does not mark every remaining game as failed. The banner says what was detected and, when the message gave one, when the limit resets. Tick **Resume automatically** to have it carry on at the reset time, or on a 15 → 30 → 60 minute backoff when no time was given. Otherwise press **Resume** once you have topped up.
+- **A local decision model reads the wordings the detector doesn’t know.** When a CLI game fails (or writes nothing) and no known limit notice matched, the hub asks its decision service why the run ended: usage limit, out of credit, rate limited, signed out, or a real failure. It uses d3-mini on this machine first, then an LM Studio model. A limit pauses the batch as above. **Out of credit** and **signed out** never auto-resume: top up or sign the CLI in, then press **Resume**. The banner names the model and how sure it was. Every decision is kept in `_decisions/` in the data folder. With the service off, batches behave as before. Setup: `tools/decision-service/README.md`.
+- **Empty failures in a row pause it too.** An account that is out of credit, logged out or rate limited in words the detector doesn’t know usually fails every game instantly without writing a file. After 3 such failures in a row (set in the New batch dialog; 0 = off) the batch pauses, and Resume retries those games.
+- **Bridge down.** If `serve.py` stops answering, the batch pauses instead of failing the rest. Restart the hub, then Resume.
+- **Page closed mid-batch.** The batch shows as *interrupted*. Resume carries on. A CLI run that kept going (or finished) on the bridge is picked up and completed, not started again.
+- **HTML ZIP (N)** downloads every game the batch built, each as its own named
+  HTML file, in one ZIP. It works the same as **Download all as HTML ZIP** in Runs.
+- **Retry the failures.** **Retry N that need it** rebuilds every failed, limited, cancelled or interrupted game. The ↻ button on a row rebuilds just that game. A retry is a new run: earlier runs are kept, and the row shows `×2`, `×3`… with each attempt’s outcome on hover.
+
+Limit detection reads each CLI’s wording, which changes between releases. The signatures are best guesses until a real sample confirms them, which is why the empty-failure guard exists as a backstop.
 
 ## Build
 
@@ -424,8 +457,25 @@ choose **Improve**, prepare the changes, and then press **Improve copy** in Buil
 - Every build is saved. Pick a game, then select **up to two runs** to preview side
   by side — the same game built by different models, or re-runs of one model.
 - Ratings persist per run.
+- Every game and run shows when it was built (hover for the exact time). **By game**
+  sorts games by latest run (default), longest untouched, name A–Z / Z–A, most runs,
+  best rated or most passed runs. **All runs** lists every run from every game in one
+  list, sorted newest/oldest, best (stars, then rubric, then status), rubric score,
+  status, model, game, fastest build or most files. Click a run to open it in its game.
+  The filter box matches every word you type against the game, model and status
+  (`codex passed`). Your chosen sort is remembered.
 - Select one run to use the project-workbench actions:
   - **Fork** creates an exact new copy without spending a model call.
+  - **Terminal** opens a copy of the run in a real terminal (Agent Terminal):
+    Claude Code, Codex, Antigravity or a plain shell, in the copy's project folder,
+    with the agent's own sandbox and approval prompts. Press **Copy and open
+    terminal** in the Build view, pick the agent (optionally with a first prompt)
+    and work. When the session ends, Game Forge checks the copy and records which
+    terminal session changed it (`agent-terminal.json` in the run). Closing the
+    dialog doesn't stop the session: the **Terminal** button in the corner reopens
+    it, and the check still runs when it ends while Game Forge is open. Its replay,
+    what the agent did and the AI Coach are in the Agent Terminal app. Needs
+    `serve.py`, with the hub's data folder being the one Game Forge uses.
   - **Improve** copies the project and prepares a focused model/agent revision.
   - **Fix preview** attaches the saved validation and runtime failures to a
     repair task.
@@ -435,6 +485,30 @@ choose **Improve**, prepare the changes, and then press **Improve copy** in Buil
 - Select two runs to **Diff** their full file trees or **Merge ideas** into a
   new attempt. The first selected run is the editable base; the second is
   attached as source/design context.
+- **Download HTML** saves the selected run as **one HTML file under a name you
+  choose**, so you can keep versions side by side or collect games in a folder.
+  It offers `game_model_day.html` (`xevious_claude-opus-5-5_2026-11-13.html`);
+  type over it with any name. **Download** puts it in your Downloads folder;
+  **Save to folder…** lets you pick the folder, and the next save opens in that
+  same folder. A multi-file game becomes one page: its local scripts and
+  stylesheets go inside the HTML, and small images, sounds and fonts go in as
+  data URIs. Deferred scripts move to the end of the page, so they still run
+  after the page is built. **ES modules are packed too**: every module the game
+  imports (static, multi-line, `import()` with a fixed path, and JSON modules)
+  goes into one import map as a `data:` URL, and its relative imports are
+  rewritten to match, so cycles and shared modules still load once. The game's
+  own import map (`"three": "./lib/three.module.js"`, `"three/addons/"`) is
+  kept and pointed at the packed copies. If the page still loads other files
+  (a `fetch()`ed level, a model, a worker, or an import with a computed path),
+  the dialog names them and warns it may not work on its own, with a link to
+  **Files / ZIP** for the whole project.
+  Nothing in the run is changed.
+- **Download all as HTML ZIP** (top right, inside a game) puts every run listed,
+  with the filter applied, into one ZIP, each as its own named `.html` file. A run
+  whose page still needs other files goes in as a folder of its whole game
+  instead, so nothing in the ZIP is a page that silently breaks. `manifest.json`
+  lists each file's game, model and run, and how it was packed. A batch has the
+  same **HTML ZIP** button for every game it built (see Batch builds).
 - **Files / ZIP** opens the project browser. Inspect text files, download the
   complete portable project with vendored `fflate`, or send all portable text
   files to Code Morph Lab V3 as an editable local snapshot.
@@ -479,10 +553,246 @@ declared entry and assets. Older projects remain readable: Game Forge infers an
 adapter and reports the missing manifest as a warning.
 
 The preview surface now routes through explicit adapters for static web,
-module-web, workers, WebAssembly, native/archive, and document/data projects.
+module-web, workers, WebAssembly, C compiled in the browser (`c-wasm`),
+native/archive, and document/data projects.
 Static web is fully assembled with blob rewriting. Module, worker, and WASM
 adapters surface their remaining runtime constraints instead of silently
 pretending every project follows the static-web contract.
+
+## C games (compiled and played in the browser)
+
+Briefs whose target is **C** are compiled in the browser by xcc, a C compiler
+that is itself WebAssembly, and played in the preview like a web game. No local
+compiler or server toolchain is involved. Thirty-six briefs written for this runtime
+are in the **C in the Browser** collection, and **New prompt → Target → C game**
+makes your own.
+
+- **What the model writes.** Ordinary multi-file C: `src/main.c`, more `.c`/`.h`
+  files, optional data files under `data/`. Every `.c` file is compiled
+  (except under `tests/`, `tools/`, `examples/`); `forge-project.json` declares
+  `"runtime": "c-wasm"`. A Makefile is ignored.
+- **`<gf.h>`.** The one API for the outside world: `gf_init(w, h, title)`, a
+  framebuffer of `0x00RRGGBB` pixels shown with `gf_present(fb)` (paced to 60
+  frames a second), `gf_key_down` / `gf_key_pressed`, the mouse, `gf_text` (a
+  built-in 5×7 font), `gf_sound` / `gf_sound_slide` (square, triangle, saw,
+  sine, noise) and `gf_time` / `gf_sleep`. `printf` goes to a console under the
+  game; `fopen` reads project files by relative path.
+- **Not available with plain `<gf.h>`.** SDL, raylib, OpenGL, curses, terminal
+  raw mode, threads and sockets. A call to one is a link error that says what to
+  use instead. For real graphics libraries, use **Graphics** below.
+- **Playing.** Click the game to give it the keyboard. **Console** shows
+  stdout/stderr (and a line input when the program reads stdin), **Restart**
+  starts again from `main()`, **Stop** ends it. The game runs in a worker, so a
+  game stuck in a loop never freezes Game Forge: after 3 s without a frame the
+  preview says so and offers Stop.
+- **Compile errors** show in the preview as `file:line` rows with the offending
+  source line. During a live build this is expected until every file has landed.
+- **The model can test its own game.** In-app model builds of C briefs get the
+  `run_project` tool. It compiles exactly as the preview does, runs the game
+  headless twice with the same seed (untouched, then with scripted Enter,
+  Space, a click, arrows, WASD and Z/X), and reports compile errors, crashes,
+  the text drawn, whether input changed the screen, and a sketch of the last frame.
+- **Validation** runs the same check. Errors: compile failures, crashes, a hang
+  (30 s without finishing the test frames), nothing drawn or printed. Warnings:
+  a blank or never-changing screen, no response to input, a text-only program.
+  The trust panel's screenshot is the last frame of the scripted run.
+- **Older C runs** that declared `runtime: "native"` (written for gcc and a
+  terminal) stay archived; they are not recompiled.
+- Needs a current Chrome: the runtime suspends WebAssembly with JSPI.
+
+### Build options: level editor, graphics API, UI library
+
+A row of options sits under the Build header. They change what the model is
+asked for and are recorded with the run; the brief text itself is never edited.
+
+- **Level editor** (every game, web or C). Adds a requirement: an editor reached
+  from the title screen that edits the same levels the game plays, with a
+  palette, a cursor, playtest-and-return, validation, and save/load (web:
+  localStorage plus JSON export/import; C: `data/custom.txt` plus the level
+  printed to the console between `--- LEVEL BEGIN ---` and `--- LEVEL END ---`).
+- **Graphics** (C games): **`<gf.h>`**, **raylib** 6.2, **SDL2** 2.32.10,
+  **SDL3** 3.4.20, or **OpenGL ES / WebGL** (GLFW + OpenGL ES 3.0, WebGL 2).
+- **UI library** (C games): **No library**, **Nuklear** 4.13.4, **sokol**
+  (sokol_app + sokol_gfx; it owns the window, so it needs OpenGL ES / WebGL),
+  **Clay** 0.14, **LVGL** 9.6.0, or **raygui** 5.0 (raylib only). A library
+  that cannot work with the chosen graphics is greyed out with the reason.
+- Plain `<gf.h>` with no UI library builds exactly as described above (xcc in
+  the page). **Any other choice** is compiled by the Hub's own emscripten with
+  the real libraries, through `serve.py`'s build service, so it needs the hub
+  started with `python3 serve.py 8084`. The manifest then says
+  `"runtime": "c-emscripten"` and `"build": {"graphics": …, "ui": …}`; the
+  Hub links from those names only.
+- The C briefs say "through `<gf.h>`"; with another graphics choice the model
+  is told that the choice replaces `<gf.h>` for this build and everything else
+  in the brief stands.
+- **Revisions** (Improve, Repair, …) keep the source run's graphics and UI
+  library, because its code is written for them. You can still tick Level
+  editor to have one added.
+- **Playing** a `c-emscripten` game: the canvas scales to fit, **Console**
+  shows stdout/stderr, **Restart** reloads it. Data files under the project are
+  copied into the program's working directory before `main`.
+- **Checks.** `run_project` (in-app builds) and validation compile through the
+  build service (errors with `file:line`), then start the game in a hidden,
+  separately sandboxed page, wait, press Enter, Space, a click, arrows, WASD,
+  Z/X and Escape, and report crashes, a frozen loop (a hung game cannot freeze
+  Game Forge here), console output, whether the screen changed, and a sketch of
+  the last frame. `main` returning 0 is fine (sokol and
+  `emscripten_set_main_loop` programs keep running on browser frames).
+- **Batch builds** do not use these options yet; they build the briefs as
+  written (plain `<gf.h>`, no editor).
+- The libraries live in `shared/lib/<lib>/<version>/`, prebuilt by
+  `node tools/vendor-cgame-libs.mjs`; `shared/native/game-libs.json` lists them.
+
+### Music & sound
+
+Tick **Music & sound** in the options row to add a music-and-sound requirement
+to the prompt. As with the level editor, the brief text is never edited, and
+the run records the option. Revisions (Improve and the rest) can switch it on
+for a run that didn't have it.
+
+**What every game is asked for:**
+- **A sound plan** in README.md: each game event with its effect, and each
+  scene with its music.
+- **Effects** for every action and every piece of feedback: menu, the main
+  action, pickup, hit, death and level clear.
+- **Music:**
+  - a title theme;
+  - in-game songs, at least three patterns long, with bass, lead and drums;
+  - short jingles for game over and level clear.
+
+  The music changes with the scene.
+- **Balance**, so effects are heard over the music, and **M** to mute.
+
+**Web games** synthesise everything with the Web Audio API, with no audio
+files and no libraries.
+
+**C games** use `<forge_audio.h>`, the Hub's own audio library, which works
+with every graphics choice. The game names its sounds (`audio_sfx("jump")`,
+`audio_music("title")`), and text files in `data/audio/` say what they sound
+like:
+
+```
+sfx jump: wave=square freq=260..720 hold=0.03 decay=0.16 volume=0.5
+instrument bass: wave=triangle decay=0.1 sustain=0.8 release=0.05
+song title
+tempo 128
+pattern A
+  bass:  C3 - . C3 G2 - . G2
+  drums: kick . hat . snare . hat .
+order A A B A
+end
+```
+
+- **Effects** are shaped like a classic retro sound-effect generator: a
+  waveform, a pitch slide, an envelope, vibrato, an arpeggio jump and filters.
+- **Songs** are tracker patterns: one column per instrument, played in an
+  order that loops.
+- **The full format** is in `shared/native/audio/FORMAT.md`, with a complete
+  example in `shared/native/audio/examples/demo.txt`.
+- **One engine everywhere.** The same engine plays the sound in the page, in
+  emscripten builds and in Windows/Linux exports, so a game sounds the same
+  everywhere. In the browser, sound starts on the first key press or click.
+- **The checks:** validation and `run_project` add an **AUDIO** section:
+  - errors in the sound files, with `file:line`;
+  - every sound's length and loudness;
+  - every song's length, notes and peak;
+  - which effects and songs the game actually played during the check;
+  - names the code asks for that no file defines.
+
+  Clipping, near-silent effects and songs that loop every few seconds are
+  flagged.
+- **Changing sounds later is safe.** They're data, so you can edit
+  `data/audio/*.txt` without touching the game's code.
+
+#### Sound pass: music and sound for an existing game
+
+In **Runs**, pick one run and press **Sound pass**. It's a revision, like
+Improve, with three differences:
+- It switches on the Music & sound requirement.
+- It passes on only the sound problems the last check found.
+- It tells the model to change nothing but the audio: the sound files, the
+  calls that play them, the mute key and the README's Sound section. The
+  gameplay, visuals, controls and levels stay as they are.
+
+The instruction box is optional, e.g. "darker boss music". The result is a new
+run; the original is kept. This is how your existing games get sound.
+
+#### Sounds panel: listen, tweak, remake, keep
+
+In **Runs**, pick a C game run and press **Sounds**:
+- **The list** shows every song, effect and instrument with its length and
+  level. Press ▶ to play one; the first click starts sound.
+- **Edit by hand:** pick a sound to see its definition, edit it, press **Play**
+  to hear the edit, and **Keep my edit** to keep it.
+- **Remake with the model:** describe the change ("punchier", "minor key, more
+  urgent") and press **Remake with the model**. The model chosen in the
+  toolbar writes a new version, and the engine checks it before you hear it.
+  Then **Play the new one** and **Keep it**, or ask again.
+- **Add to Sound Bank** renders the sound or song to a WAV and saves it, with
+  its source and the run it came from, in the Hub's **Sound Bank**.
+- **Save as new run** copies the run with your kept changes, with no model
+  call. The panel never changes the run itself.
+
+The sound check's findings (errors, clipping, names with no sound) are listed
+under the sounds.
+
+The **Sound Bank** is a separate Hub app. It's where songs and effects from
+any game go, to be listened to, downloaded, and copied into other games.
+
+### Export for Windows / Linux
+
+Any C game run can become a real desktop program. In **Runs**, pick one run of
+a C game and press **Windows / Linux**, then **Build** for one target or
+**Build both**. The Hub builds the run's own source. It never edits the run.
+
+- **What you get.** Windows gives a `.zip` with an `.exe`. Linux gives a
+  `.tar.gz` with a program. Inside each:
+  - the game itself, with its data files beside it (it starts in its own
+    folder, so `fopen("data/level1.txt")` works however it is launched);
+  - a `README.txt` with the controls from the manifest;
+  - `LICENSES/`, the licences of the libraries in the program;
+  - `source/`, the C source, a `CMakeLists.txt`, the prebuilt libraries, and
+    `BUILDING.txt` for rebuilding it yourself.
+
+  Libraries are linked into the program, so there are no DLLs to ship.
+- **Where it is kept.** Each build is saved in the data root under
+  `game-forge-v2/exports/desktop/<game>/<run>/`, with a `.json` note of how it
+  was made. A new export never replaces an older one. **Download** sends a
+  copy to your Downloads folder.
+- **Libraries.** Each graphics choice uses the same library, built for the
+  desktop:
+
+  | Graphics choice | Desktop version |
+  | --- | --- |
+  | `<gf.h>` | SDL2: a window scaled up in whole-pixel steps, the same 5×7 font, and the same `gf_sound` synth |
+  | raylib | raylib on desktop OpenGL 3.3 |
+  | SDL2, SDL3 | SDL2, SDL3 |
+  | OpenGL ES / WebGL | GLFW with OpenGL ES 3.0. If the driver has no OpenGL ES, it falls back to desktop OpenGL 4.3, which runs the same `#version 300 es` shaders. |
+
+  UI libraries come along. **sokol** games are switched from `SOKOL_GLES3` to
+  `SOKOL_GLCORE` (desktop OpenGL) in the exported copy, and the README says so.
+- **Browser-only code.** A small desktop layer covers calls that only make
+  sense in a browser:
+  - `emscripten_set_main_loop` and requestAnimationFrame loops become a normal
+    60 Hz loop, and close when the window closes;
+  - `emscripten_sleep` becomes a sleep;
+  - `<emscripten/html5.h>` callbacks never fire;
+  - `EM_JS` JavaScript functions are skipped (the console says which).
+- **F11 or Alt+Enter** toggles full screen in `<gf.h>` games.
+- **Limits:**
+  - Linux builds need glibc 2.39 or newer (Ubuntu 24.04, Fedora 40, and later
+    releases).
+  - The `.exe` is not code-signed, so Windows may warn before it runs it (More
+    info › Run anyway).
+  - A run that does not compile in the browser will not compile here either.
+    The dialog shows the compiler's errors.
+- **Needs** the Hub started with `python3 serve.py 8084`, plus mingw-w64 for
+  Windows (`gcc-mingw-w64-x86-64`, `g++-mingw-w64-x86-64`) and the SDL/X11
+  development packages for Linux. The libraries are built with
+  `node tools/vendor-cgame-libs.mjs --target desktop`.
+  `node tools/desktop-export-verify.mjs` builds every test game for both
+  targets, plays each one in a hidden X server (Windows ones under Wine), and
+  takes screenshots.
 
 ## Record video
 
@@ -504,8 +814,10 @@ current game, run, build lifecycle, backend and model recorded as provenance.
   `<script src>`, `<link>`, `<img>` and CSS `url()` references. ES-module `import`
   specifiers, worker URLs, and runtime `fetch()` of project files are validated
   but are not yet rewritten; their adapters show a runtime warning.
-- Prompts pinned to non-web stacks (e.g. Doom in C, Elite in Rust) are checked
-  through the local bridge with a restricted stack-specific build command.
-  Without the bridge they are retained with a verification warning.
+- C games compile and play in the browser (see **C games** above). Prompts pinned
+  to other non-web stacks (e.g. Elite in Rust), and older C runs declaring
+  `runtime: "native"`, are checked through the local bridge with a restricted
+  stack-specific build command. Without the bridge they are retained with a
+  verification warning.
 - Models must generate art procedurally unless **AI assets** is enabled — there
   are no external image/audio assets.

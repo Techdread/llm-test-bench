@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-distribution="public">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A 3D tour of neuroviz.uk: the apps, then real model-generated games, simulations and SVG art on five Platonic solids. Click a face to play one.">
+  <title>HoloDeck — Peter Edwards</title>
+  <link rel="canonical" href="https://neuroviz.uk/holodeck">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#080b12">
+  <link rel="stylesheet" href="holodeck/holodeck.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./shared/lib/three/0.185.1/build/three.module.js",
+      "three/addons/": "./shared/lib/three/0.185.1/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+<div class="progress-rail"><div class="progress-bar" id="progressBar"></div></div>
+<div class="boot" id="boot" role="status">Loading the HoloDeck&hellip;</div>
+
+<!-- Act I: presentation stage -->
+<div class="act-stage" id="act1Stage">
+  <div class="css3d-layer" id="deckCss3dLayer"></div>
+  <canvas class="webgl-stage" id="deckWebglStage" aria-label="3D presentation"></canvas>
+</div>
+
+<!-- Act II: Platonic vault stage -->
+<div class="act-stage hidden-act" id="act2Stage">
+  <div class="css3d-layer" id="vaultCss3dLayer"></div>
+  <canvas class="webgl-stage" id="vaultWebglStage" aria-label="3D vault: click a face to open a generation"></canvas>
+</div>
+
+<header class="deck-top">
+  <a class="brand" href="./" title="Back to neuroviz.uk">
+    <span class="brand-mark">PE</span>
+    <span>neuroviz // HoloDeck</span>
+  </a>
+  <div class="act-switcher" role="tablist" aria-label="Acts">
+    <button class="act-tab active" id="tabAct1" role="tab" aria-selected="true">Act I &middot; Tour</button>
+    <button class="act-tab" id="tabAct2" role="tab" aria-selected="false">Act II &middot; Vault</button>
+  </div>
+  <div class="slide-counter" id="statusCounter"></div>
+</header>
+
+<main class="slide-stage" id="slideStage" aria-live="polite"></main>
+
+<section class="vault-hud" id="vaultHud" aria-label="Platonic vault">
+  <nav class="solid-bar" id="solidBar" aria-label="Choose a solid"></nav>
+
+  <aside class="vault-info-card" id="vaultInfoCard">
+    <div class="eyebrow"><span class="eyebrow-dot"></span><span id="viCategory"></span></div>
+    <h2 class="vault-info-title" id="viTitle"></h2>
+    <p class="vault-info-desc" id="viDesc"></p>
+    <div class="vault-quick-list" id="viQuickList"></div>
+    <div class="vault-hint">Drag to spin &middot; click a face to open it &middot; keys 1&ndash;5 switch solids</div>
+  </aside>
+
+  <div class="face-tooltip" id="faceTooltip" aria-hidden="true">
+    <div class="ft-head" id="ftTitle"></div>
+    <div class="ft-meta" id="ftMeta"></div>
+    <div class="ft-cta">Click to open &nearr;</div>
+  </div>
+
+  <div class="peel-strip" id="peelStrip">
+    <div class="peel-strip-head">
+      <div class="peel-strip-title-wrap">
+        <div class="peel-strip-meta" id="psMeta"></div>
+        <div class="peel-strip-title" id="psTitle"></div>
+      </div>
+      <div class="peel-strip-actions">
+        <button class="k-btn compare-btn hidden" id="psCompareBtn">&#8644; Compare</button>
+        <button class="k-btn play-sim" id="psPlayBtn">&#9654; Play (P)</button>
+        <button class="k-btn" id="psToggleCodeBtn" aria-expanded="false">Prompt &amp; code (C)</button>
+        <a class="k-btn" id="psOpenLink" href="#" target="_blank" rel="noopener">Full page &nearr;</a>
+        <button class="k-btn" id="psFoldBtn">&#8617; Fold back</button>
+      </div>
+    </div>
+    <div class="peel-strip-body">
+      <div class="ps-label">The prompt</div>
+      <p class="ps-prompt" id="psPrompt"></p>
+      <div class="ps-label" id="psCodeLabel">The model's code (opening lines)</div>
+      <pre class="ps-code" id="psCode"></pre>
+    </div>
+  </div>
+</section>
+
+<div class="play-banner">
+  <span>&#9679; Playing live: the generation runs in a sandbox</span>
+  <button class="k-btn" id="btnExitSim">&larr; Leave (Esc)</button>
+</div>
+
+<!-- Act I dock -->
+<nav class="deck-dock" id="deckDock" aria-label="Presentation controls">
+  <button class="k-btn" id="btnPrev" title="Previous slide (&larr;)" aria-label="Previous slide">&#9664;</button>
+  <div class="dots" id="slideDots"></div>
+  <button class="k-btn" id="btnNext" title="Next slide (&rarr;)" aria-label="Next slide">&#9654;</button>
+  <span class="dock-sep"></span>
+  <button class="k-btn active" id="btnAutoPlay" title="Auto-play (Space)">Auto: On</button>
+  <button class="k-btn play-sim hidden" id="btnPlaySim" title="Play the live generation (P)">&#9654; Play</button>
+  <button class="k-btn" id="btnOverview" title="All slides (O)">Overview</button>
+  <button class="k-btn" id="btnJumpVault" title="Go to Act II (V)">&#9672; Vault</button>
+  <button class="k-btn" id="btnAudio" title="Chimes (M)">Sound: Off</button>
+  <button class="k-btn" id="btnFull" title="Fullscreen (F)" aria-label="Fullscreen">&#9974;</button>
+  <a class="k-btn" href="https://github.com/Techdread/llm-test-bench" data-repository-link target="_blank" rel="noopener" title="Source code">Source</a>
+</nav>
+
+<!-- Act II dock -->
+<nav class="deck-dock hidden" id="vaultDock" aria-label="Vault controls">
+  <button class="k-btn" id="vBtnPrevFace" title="Previous face (&larr;)">&#9664; Face</button>
+  <span class="dock-readout" id="vFaceReadout"></span>
+  <button class="k-btn" id="vBtnNextFace" title="Next face (&rarr;)">Face &#9654;</button>
+  <span class="dock-sep"></span>
+  <button class="k-btn" id="vBtnAutoTour" title="Open each face in turn (Space)">Tour: Off</button>
+  <button class="k-btn play-sim hidden" id="vBtnPlayLive" title="Play the open face (P)">&#9654; Play</button>
+  <button class="k-btn hidden" id="vBtnFoldBack" title="Fold the face back (Esc)">&#8617; Fold back</button>
+  <button class="k-btn" id="vBtnBackDeck" title="Back to Act I (V)">&larr; Act I</button>
+  <button class="k-btn" id="vBtnAudio" title="Chimes (M)">Sound: Off</button>
+  <button class="k-btn" id="vBtnFull" title="Fullscreen (F)" aria-label="Fullscreen">&#9974;</button>
+</nav>
+
+<div class="overview-modal" id="overviewModal" role="dialog" aria-modal="true" aria-label="All slides">
+  <div class="ov-head">
+    <h2>All slides &middot; click one to jump</h2>
+    <button class="k-btn" id="btnCloseOverview">Close (O / Esc)</button>
+  </div>
+  <div class="ov-grid" id="ovGrid"></div>
+</div>
+
+<script type="module" src="holodeck/main.js"></script>
+  <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "087e962bcbbc4be0bc1ba8bf21be0bde"}'></script>
+</body>
+</html>

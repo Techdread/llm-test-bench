@@ -12,6 +12,7 @@ import {
 import { buildCellRepairPrompt, cellRepairDiagnostic } from './cellRepair.js';
 import { unavailableKinds } from './edition.js';
 import { cellSystemPrompt, cellUserPrompt } from './generationContext.js';
+import { NOTEBOOK_CHAT_AGENT_BUDGETS } from './codingAgent.js';
 
 export { getApiKey, saveApiKey, hasApiKey };
 
@@ -71,11 +72,13 @@ export function stripFences(text) {
  * @param {{kind:string, prompt:string, contextCells?:Array, providerId:string, modelId:string, searchContext?:string, onChunk?:Function}} opts
  * @returns {Promise<string>}
  */
-export async function generateCell({ kind, prompt, contextCells, variables, currentSource, providerId, modelId, searchContext, onChunk }) {
+export async function generateCell({ kind, prompt, contextCells, variables, currentSource, providerId, modelId, searchContext, onChunk, signal }) {
   const systemPrompt = `${cellSystemPrompt(kind)}${buildActiveModelContext(providerId, modelId)}`;
   const userPrompt = cellUserPrompt({ prompt, contextCells, variables, searchContext, currentSource });
   let full = '';
   await streamChat({
+    signal,
+    agentBudgets: NOTEBOOK_CHAT_AGENT_BUDGETS,
     providerId,
     modelId,
     systemPrompt,
@@ -95,7 +98,7 @@ export async function generateCell({ kind, prompt, contextCells, variables, curr
  * The normal kind contract is retained so every supported cell type gets the
  * same output validation/cleanup as ordinary AI generation.
  */
-export async function repairCell({ cell, contextCells, variables, providerId, modelId, onChunk }) {
+export async function repairCell({ cell, contextCells, variables, providerId, modelId, onChunk, signal }) {
   if (!cellRepairDiagnostic(cell)) throw new Error('Run the cell first so there is an error to repair');
   return generateCell({
     kind: cell.kind,
@@ -105,6 +108,7 @@ export async function repairCell({ cell, contextCells, variables, providerId, mo
     providerId,
     modelId,
     onChunk,
+    signal,
   });
 }
 
@@ -123,6 +127,7 @@ export async function generateNotebookDraft({
   searchContext,
   variables,
   onChunk,
+  signal,
 }) {
   const unavailable = [...unavailableKinds()];
   const systemPrompt = `${buildNotebookGenerationSystemPrompt({ unavailable })}${buildActiveModelContext(providerId, modelId)}`;
@@ -131,6 +136,8 @@ export async function generateNotebookDraft({
   });
   let full = '';
   await streamChat({
+    signal,
+    agentBudgets: NOTEBOOK_CHAT_AGENT_BUDGETS,
     providerId,
     modelId,
     systemPrompt,
@@ -150,11 +157,13 @@ export async function generateNotebookDraft({
 /**
  * Explain an existing cell. Returns Markdown suitable for a follow-up md cell.
  */
-export async function explainCell({ cell, providerId, modelId, onChunk }) {
+export async function explainCell({ cell, providerId, modelId, onChunk, signal }) {
   const systemPrompt = 'You are a helpful notebook assistant. Explain the given cell to the user in clear Markdown. Be concise (2–4 short paragraphs) and highlight what it does, any assumptions, and interesting edge cases. Return Markdown only.';
   const userPrompt = `Cell kind: ${cell.kind}\n\nSource:\n\n\`\`\`\n${cell.source}\n\`\`\`\n${cell.lastOutputText ? `\nOutput:\n\`\`\`\n${cell.lastOutputText.slice(0, 800)}\n\`\`\`` : ''}`;
   let full = '';
   await streamChat({
+    signal,
+    agentBudgets: NOTEBOOK_CHAT_AGENT_BUDGETS,
     providerId,
     modelId,
     systemPrompt,

@@ -5,6 +5,9 @@
 // folder before generation, checked against pinned hashes, included in export,
 // and checked again after the model has finished.
 
+import { THREE3D_DOMAINS, THREE3D_PIN_SPECS } from '../three3d/pins.js';
+import { PIN_FILES, PINNED_FILES } from '../three3d/pinnedFiles.js';
+
 const ALL_FORGE_DOMAINS = Object.freeze([
   'game', 'simulation', 'graphics', 'shader', 'web-app', 'application',
   'lesson-exercise', 'documentation-api', 'code-repair',
@@ -41,6 +44,12 @@ export const PROJECT_LIBRARY_GROUPS = Object.freeze([
     id: 'data',
     label: 'Data, charts & documents',
     description: 'Charts, Markdown and similar helpers. Choose any number.',
+    multiple: true,
+  }),
+  Object.freeze({
+    id: 'toolkit',
+    label: 'Toolkit',
+    description: 'Effects, text, AI, animation, music and data helpers for the Three.js Forges. Choose any number.',
     multiple: true,
   }),
   Object.freeze({
@@ -85,7 +94,7 @@ function library(definition) {
   });
 }
 
-export const PROJECT_LIBRARIES = Object.freeze({
+const CORE_PROJECT_LIBRARIES = {
   p5: library({
     id: 'p5',
     label: 'p5.js 1.9.4',
@@ -468,12 +477,42 @@ export const PROJECT_LIBRARIES = Object.freeze({
       file('../../lib/howler/2.2.4/howler.min.js', 'lib/howler.min.js', 36_173, '736c339444c88baad593e24afdf1d6e8f574019b4e37a110ecb453ff745ffd41'),
       file('../../lib/howler/2.2.4/LICENSE.md', 'lib/licenses/howler-2.2.4.txt', 1_088, '0ad5aef7beeb552832fe01db1c46933f948dfe5da35017bd0efa0006ffd2ced9', 'license'),
     ],
-    domains: [...ALL_FORGE_DOMAINS, 'vr'],
+    domains: [...ALL_FORGE_DOMAINS, 'vr', ...THREE3D_DOMAINS],
     briefing: [
       'Use the global Howl and Howler APIs and start playback only after a user gesture.',
       'Audio sources must be project-local; do not use remote URLs.',
     ],
   }),
+};
+
+// The Three.js Forge family (spec 351): definitions in ../three3d/pins.js,
+// sizes and hashes generated into ../three3d/pinnedFiles.js by
+// tools/three-forge-pins.mjs (a test fails when they drift).
+function threeForgeLibrary(spec) {
+  const entry = spec.entry.type === 'classic'
+    ? classic(spec.entry.path, spec.entry.globalName)
+    : spec.entry.type === 'files'
+      ? Object.freeze({ type: 'files', path: spec.entry.path, usage: spec.entry.usage })
+      : moduleEntry(spec.entry.path, spec.entry.importExample);
+  const files = (PIN_FILES[spec.id] || []).map(([sharedPath, projectPath]) => {
+    const [bytes, sha256] = PINNED_FILES[sharedPath] || [];
+    if (!sha256) throw new Error(`${spec.id}: ${sharedPath} has no pinned hash; run node tools/three-forge-pins.mjs`);
+    return file(`../../lib/${sharedPath}`, projectPath, bytes, sha256, projectPath.startsWith('lib/licenses/') ? 'license' : 'runtime');
+  });
+  return library({
+    id: spec.id, label: spec.label, version: spec.version, group: spec.group, description: spec.description,
+    entry, files,
+    domains: spec.domains || THREE3D_DOMAINS,
+    briefing: spec.briefing || [],
+    importMap: Object.freeze({ ...(spec.importMap || {}) }),
+    requires: Object.freeze([...(spec.requires || [])]),
+    addons: Object.freeze([...(spec.addons || [])]),
+  });
+}
+
+export const PROJECT_LIBRARIES = Object.freeze({
+  ...CORE_PROJECT_LIBRARIES,
+  ...Object.fromEntries(THREE3D_PIN_SPECS.map(spec => [spec.id, threeForgeLibrary(spec)])),
 });
 
 const NORMALIZED_VENDORED_PATHS = new Set(
@@ -540,7 +579,43 @@ export function librarySelectionErrors(value, { domain = '', targetStack = 'web'
       }
     }
   }
+  const ids = new Set(libraries.map(item => item.id));
+  for (const item of libraries) {
+    for (const need of item.requires || []) {
+      const options = Array.isArray(need) ? need : [need];
+      if (!options.some(id => ids.has(id))) {
+        errors.push(`${item.label} needs ${options.map(id => PROJECT_LIBRARIES[id]?.label || id).join(' or ')}.`);
+      }
+    }
+  }
   return errors;
+}
+
+/** The selection plus whatever its libraries require (the first option of an "any one of"). */
+export function withRequiredLibraries(value) {
+  const ids = normalizeLibraryIds(value);
+  for (let i = 0; i < ids.length; i++) {
+    for (const need of PROJECT_LIBRARIES[ids[i]]?.requires || []) {
+      const options = Array.isArray(need) ? need : [need];
+      if (options.some(id => ids.includes(id))) continue;
+      const add = options[0];
+      const group = PROJECT_LIBRARIES[add]?.group;
+      const multiple = PROJECT_LIBRARY_GROUPS.find(g => g.id === group)?.multiple;
+      // A required engine replaces the current one (e.g. the path tracer needs the WebGPU build).
+      const next = multiple ? ids : ids.filter(id => PROJECT_LIBRARIES[id]?.group !== group);
+      ids.splice(0, ids.length, ...next, add);
+      i = -1;
+      break;
+    }
+  }
+  return normalizeLibraryIds(ids);
+}
+
+/** The one import map a page needs for the selected libraries ({} when none declare entries). */
+export function projectImportMap(value) {
+  const imports = {};
+  for (const item of librariesFor(value)) Object.assign(imports, item.importMap || {});
+  return imports;
 }
 
 /** Select a radio-like library group while preserving choices in other groups. */
@@ -600,24 +675,39 @@ export function libraryBriefing(value, { domain = '' } = {}) {
   const sections = libraries.map(item => {
     const entryInstruction = item.entry.type === 'classic'
       ? `Load it before project scripts: ${item.entry.include}. It defines ${item.entry.globalName}.`
-      : `Use an ES-module entry and import it with: ${item.entry.importExample}`;
+      : item.entry.type === 'files'
+        ? `Use these files by path: ${item.entry.usage}`
+        : `Use an ES-module entry and import it with: ${item.entry.importExample}`;
+    // Large pins (a font set, a module tree) are summarised by folder.
+    const fileLines = item.files.length <= 8
+      ? item.files.map(entry => `- ${entry.path} (${entry.kind}, SHA-256 ${entry.sha256.slice(0, 12)}…)`)
+      : Object.entries(item.files.reduce((dirs, entry) => {
+        const parts = entry.path.split('/');
+        const dir = `${parts.slice(0, Math.min(3, parts.length - 1)).join('/')}/`;
+        dirs[dir] = (dirs[dir] || 0) + 1;
+        return dirs;
+      }, {})).map(([dir, count]) => `- ${dir} (${count} ${count === 1 ? 'file' : 'files'})`);
     const domainLines = item.domainBriefing[domain] || [];
     return [
       `${item.label} — provisioned ${item.files.length === 1 ? 'file' : 'files'}:`,
-      ...item.files.map(entry => `- ${entry.path} (${entry.kind}, SHA-256 ${entry.sha256.slice(0, 12)}…)`),
+      ...fileLines,
       `- ${entryInstruction}`,
       `- These files are forge-owned. Never fetch, inline, minify, read, edit, re-author or overwrite them.`,
       ...item.briefing.map(line => `- ${line}`),
       ...domainLines.map(line => `- ${line}`),
     ].join('\n');
   });
+  const imports = projectImportMap(value);
+  const mapLine = Object.keys(imports).length
+    ? `\n\nPut exactly this import map in index.html BEFORE any module script (one map per page; merge anything else into it) and import only through these specifiers:\n<script type="importmap">${JSON.stringify({ imports })}</script>`
+    : '';
   return `PROVISIONED PROJECT LIBRARIES
-${sections.join('\n\n')}
+${sections.join('\n\n')}${mapLine}
 
 The files above are local project files, not Hub-relative paths or external URLs. Keep the project offline. List every provisioned path in forge-project.json assets.`;
 }
 
-async function getProjectFile(projectHandle, path) {
+export async function getProjectFile(projectHandle, path) {
   const parts = normalizePath(path).split('/').filter(Boolean);
   let directory = projectHandle;
   try {
@@ -630,7 +720,7 @@ async function getProjectFile(projectHandle, path) {
   }
 }
 
-async function writeProjectFile(projectHandle, path, blob) {
+export async function writeProjectFile(projectHandle, path, blob) {
   const parts = normalizePath(path).split('/').filter(Boolean);
   let directory = projectHandle;
   for (const part of parts.slice(0, -1)) {
@@ -700,7 +790,7 @@ export async function sha256Hex(blob, cryptoImpl = globalThis.crypto) {
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function verifyBlob(blob, expected, digestImpl) {
+export async function verifyBlob(blob, expected, digestImpl) {
   if (blob.size !== expected.bytes) {
     return {
       ok: false,
@@ -901,9 +991,13 @@ export async function projectLibraryValidationIssues(projectHandle, value, optio
   }
 
   const selectedPaths = new Set(vendoredLibraryPaths(value));
+  // options.allowPath(path): files an app provisions by other means (the
+  // Three.js Forges' add-on set under lib/three/examples/jsm/), which another,
+  // unselected library merely shares a path with.
+  const allowPath = typeof options.allowPath === 'function' ? options.allowPath : () => false;
   for (const item of Object.values(PROJECT_LIBRARIES)) {
     for (const entry of item.files) {
-      if (selectedPaths.has(entry.path)) continue;
+      if (selectedPaths.has(entry.path) || allowPath(entry.path)) continue;
       const existing = await getProjectFile(projectHandle, entry.path);
       if (!existing) continue;
       issues.push({

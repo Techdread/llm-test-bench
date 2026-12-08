@@ -6,6 +6,8 @@
 
 import { runC } from './c.js';
 import { runCXcc } from './c-xcc.js';
+import { runCppEmscripten } from './cpp-emscripten.js';
+import { runCppHost, runJavaHost } from './native-host.js';
 import { runCDebian } from './c-debian.js';
 import { runRust } from './rust.js';
 import { runRustDebian } from './rust-debian.js';
@@ -23,10 +25,11 @@ import { getBackend, BACKENDS } from '../runtime-backends.js';
 // bridge + matplotlib figure capture, which the manager doesn't know about).
 const RUNNERS = {
   c:       { xcc:    runCXcc,     wasm:   runC,      debian: runCDebian },
+  cpp:     { emscripten: runCppEmscripten, host: runCppHost },
   rust:    { remote: runRust,     debian: runRustDebian },
   py:      {                      debian: runPythonDebian },
   lua:     { wasm:   runLua },
-  java:    { debian: runJava },
+  java:    { host: runJavaHost, debian: runJava },
   go:      { debian: runGo },
   scala:   { debian: runScalaDebian },
   clojure: { scittle: runClojureScittle, debian: runClojure },
@@ -34,6 +37,10 @@ const RUNNERS = {
 
 const DEFAULT_TIMEOUT = 10000;
 const DEBIAN_TIMEOUT  = 600000;
+// The emscripten lane compiles on serve.py (2–5 s, longer for big projects) then runs.
+const NATIVE_TIMEOUT  = 180000;
+// Host runs: compile, then 1 cold + N timed runs of up to 60 s each on this machine.
+const HOST_TIMEOUT    = 600000;
 
 export async function runSystemLanguage(language, code, options = {}) {
   const table = RUNNERS[language];
@@ -41,7 +48,7 @@ export async function runSystemLanguage(language, code, options = {}) {
     return failure(language, `Unsupported system language: ${language}`, options);
   }
 
-  const backend = pickBackend(language, table);
+  const backend = pickBackend(language, table, options.backend);
   const runner = table[backend];
   if (!runner) {
     return failure(language, `No runner registered for ${language}/${backend}`, options);
@@ -50,7 +57,7 @@ export async function runSystemLanguage(language, code, options = {}) {
   // Debian backends boot/use the v86 guest and need a far longer ceiling than
   // the in-process wasm/remote runners. Caller can still override with a
   // larger timeout.
-  const ceiling = backend === 'debian' ? DEBIAN_TIMEOUT : DEFAULT_TIMEOUT;
+  const ceiling = backend === 'debian' ? DEBIAN_TIMEOUT : backend === 'host' ? HOST_TIMEOUT : backend === 'emscripten' ? NATIVE_TIMEOUT : DEFAULT_TIMEOUT;
   const timeout = Math.max(options.timeout || 0, ceiling);
   const start = performance.now();
 
@@ -89,7 +96,9 @@ export function availableBackends(language) {
   return t ? Object.keys(t) : [];
 }
 
-function pickBackend(lang, table) {
+function pickBackend(lang, table, override = null) {
+  // A cell may name its backend (C++: `// @lane native`); it wins when this language has it.
+  if (override && table[override]) return override;
   const wanted = BACKENDS[lang] ? getBackend(lang) : null;
   if (wanted && table[wanted]) return wanted;
   // First registered backend is the fallback. Matches the previous behaviour
@@ -118,6 +127,8 @@ function getRuntimeKind(language, backend) {
   if (backend === 'remote') return 'remote';
   if (backend === 'wasm')   return 'wasm';
   if (backend === 'xcc')    return 'wasm (xcc)';
+  if (backend === 'emscripten') return 'wasm (emscripten)';
+  if (backend === 'host')   return 'native (this machine)';
   if (backend === 'scittle') return 'browser (Scittle)';
   return 'unknown';
 }

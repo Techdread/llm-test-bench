@@ -1,0 +1,140 @@
+{
+  "schemaVersion": 1,
+  "about": "Libraries the wasm-game lane (native_lanes.py) links into a C game, and what each graphics/UI choice means. Built from shared/lib by tools/vendor-cgame-libs.mjs with the Hub's own emsdk. Read by native_lanes.py (flags, mounts) and by shared/forge/services/cgame/emgame/ (prompts, picker). Paths are relative to shared/lib. Each library's \"desktop\" entry is what the desktop-linux / desktop-windows export lanes link instead (built by tools/vendor-cgame-libs.mjs --target desktop); a library without one is header-only and uses its include folders as they are.",
+  "emscripten": "3.1.74",
+  "libraries": {
+    "raylib": {
+      "label": "raylib", "version": "6.2", "path": "raylib/6.2",
+      "include": ["include"], "archives": ["lib/emscripten-3.1.74/libraylib.a"],
+      "link": ["-sUSE_GLFW=3", "-sGL_ENABLE_GET_PROC_ADDRESS"],
+      "desktop": {
+        "linux-x86_64": { "archives": ["lib/linux-x86_64/libraylib.a"], "libs": ["-lX11", "-lm", "-lpthread", "-ldl", "-lrt"] },
+        "windows-x86_64": { "archives": ["lib/windows-x86_64/libraylib.a"], "libs": ["-lopengl32", "-lgdi32", "-lwinmm", "-lshell32"] }
+      }
+    },
+    "glfw": {
+      "label": "GLFW", "version": "3.5.1 (raylib 6.2)", "path": "glfw/3.5.1-raylib-6.2", "desktopOnly": true,
+      "include": ["include"], "archives": [], "link": [],
+      "desktop": {
+        "linux-x86_64": { "archives": ["lib/linux-x86_64/libglfw3.a"], "libs": ["-lm", "-lpthread", "-ldl", "-lrt"] },
+        "windows-x86_64": { "archives": ["lib/windows-x86_64/libglfw3.a"], "libs": ["-lopengl32", "-lgdi32", "-lshell32"] }
+      }
+    },
+    "miniaudio": {
+      "label": "miniaudio", "version": "0.11.25 (raylib 6.2)", "path": "miniaudio/raylib-6.2", "desktopOnly": true,
+      "include": ["include"], "archives": [], "link": [],
+      "desktop": {
+        "linux-x86_64": { "archives": [], "libs": ["-ldl", "-lpthread", "-lm"] },
+        "windows-x86_64": { "archives": [], "libs": ["-lole32"] }
+      }
+    },
+    "sdl2": {
+      "label": "SDL2", "version": "2.32.10", "path": "sdl2/2.32.10",
+      "include": ["include", "include/SDL2"], "archives": ["lib/emscripten-3.1.74/libSDL2.a"],
+      "link": ["-sGL_ENABLE_GET_PROC_ADDRESS"],
+      "desktop": {
+        "linux-x86_64": {
+          "include": ["lib/linux-x86_64/include", "lib/linux-x86_64/include/SDL2"],
+          "archives": ["lib/linux-x86_64/libSDL2.a"], "libs": ["-pthread", "-lm", "-ldl"]
+        },
+        "windows-x86_64": {
+          "include": ["lib/windows-x86_64/include", "lib/windows-x86_64/include/SDL2"],
+          "archives": ["lib/windows-x86_64/libSDL2.a"],
+          "libs": ["-lm", "-lkernel32", "-luser32", "-lgdi32", "-lwinmm", "-limm32", "-lole32", "-loleaut32", "-lversion", "-luuid", "-ladvapi32", "-lsetupapi", "-lshell32", "-ldinput8"]
+        }
+      }
+    },
+    "sdl3": {
+      "label": "SDL3", "version": "3.4.20", "path": "sdl3/3.4.20",
+      "include": ["include"], "archives": ["lib/emscripten-3.1.74/libSDL3.a"],
+      "link": ["-sGL_ENABLE_GET_PROC_ADDRESS"],
+      "desktop": {
+        "linux-x86_64": { "archives": ["lib/linux-x86_64/libSDL3.a"], "libs": ["-pthread", "-lm", "-ldl"] },
+        "windows-x86_64": { "archives": ["lib/windows-x86_64/libSDL3.a"], "libs": ["-lm", "-lkernel32", "-luser32", "-lgdi32", "-lwinmm", "-limm32", "-lole32", "-loleaut32", "-lversion", "-luuid", "-ladvapi32", "-lsetupapi", "-lshell32", "-ldinput8"] }
+      }
+    },
+    "glfw-gles3": {
+      "label": "GLFW + OpenGL ES 3 (WebGL 2)", "version": "emscripten-3.1.74", "path": null,
+      "include": [], "archives": [],
+      "link": ["-sUSE_GLFW=3", "-sMIN_WEBGL_VERSION=2", "-sMAX_WEBGL_VERSION=2", "-sFULL_ES3", "-sGL_ENABLE_GET_PROC_ADDRESS"]
+    },
+    "nuklear": {
+      "label": "Nuklear", "version": "4.13.4", "path": "nuklear/4.13.4",
+      "include": ["include"], "archives": [], "link": []
+    },
+    "clay": {
+      "label": "Clay", "version": "0.14", "path": "clay/0.14",
+      "include": ["include"], "archives": [], "link": []
+    },
+    "raygui": {
+      "label": "raygui", "version": "5.0", "path": "raygui/5.0",
+      "include": ["include"], "archives": [], "link": []
+    },
+    "sokol": {
+      "label": "sokol", "version": "09558a1", "path": "sokol/09558a1",
+      "include": ["include", "include/util"], "archives": [],
+      "link": ["-sMIN_WEBGL_VERSION=2", "-sMAX_WEBGL_VERSION=2", "-sFULL_ES3", "-sGL_ENABLE_GET_PROC_ADDRESS"],
+      "desktop": {
+        "linux-x86_64": { "archives": [], "libs": ["-lX11", "-lXi", "-lXcursor", "-lGL", "-lasound", "-ldl", "-lpthread", "-lm"] },
+        "windows-x86_64": { "archives": [], "libs": ["-lkernel32", "-luser32", "-lshell32", "-lgdi32", "-lole32"] }
+      }
+    },
+    "lvgl": {
+      "label": "LVGL", "version": "9.6.0", "path": "lvgl/9.6.0",
+      "include": ["include", "include/lvgl"], "archives": ["lib/emscripten-3.1.74/liblvgl.a"],
+      "defines": ["-DLV_CONF_INCLUDE_SIMPLE"], "link": [],
+      "desktop": {
+        "linux-x86_64": { "archives": ["lib/linux-x86_64/liblvgl.a"], "libs": ["-lm"] },
+        "windows-x86_64": { "archives": ["lib/windows-x86_64/liblvgl.a"], "libs": [] }
+      }
+    }
+  },
+  "graphics": {
+    "gf":     { "label": "<gf.h>", "libraries": [] },
+    "raylib": { "label": "raylib", "libraries": ["raylib"] },
+    "sdl2":   { "label": "SDL2", "libraries": ["sdl2"] },
+    "sdl3":   { "label": "SDL3", "libraries": ["sdl3"] },
+    "gles":   { "label": "OpenGL ES / WebGL", "libraries": ["glfw-gles3"] }
+  },
+  "ui": {
+    "none":    { "label": "No library", "libraries": [], "graphics": ["gf", "raylib", "sdl2", "sdl3", "gles"] },
+    "nuklear": { "label": "Nuklear", "libraries": ["nuklear"], "graphics": ["gf", "raylib", "sdl2", "sdl3", "gles"] },
+    "sokol":   { "label": "sokol", "libraries": ["sokol"], "graphics": ["gles"] },
+    "clay":    { "label": "Clay", "libraries": ["clay"], "graphics": ["gf", "raylib", "sdl2", "sdl3", "gles"] },
+    "lvgl":    { "label": "LVGL", "libraries": ["lvgl"], "graphics": ["gf", "raylib", "sdl2", "sdl3", "gles"] },
+    "raygui":  { "label": "raygui", "libraries": ["raygui"], "graphics": ["raylib"] }
+  },
+  "desktop": {
+    "about": "Desktop exports (native_lanes.py lanes desktop-linux and desktop-windows): the same game source, built with the host gcc or mingw-w64 against the desktop builds above, plus shared/native/desktop (an <emscripten.h> for the few calls a browser-first game makes, a GLES 3.0 loader) and, for <gf.h>, shared/native/game/gf_desktop.c on SDL2.",
+    "targets": {
+      "linux-x86_64": {
+        "label": "Linux (x86-64)", "lane": "desktop-linux", "cc": "gcc", "cxx": "g++", "ar": "ar",
+        "exe": "", "package": "tar.gz", "flags": [], "libs": ["-lm"]
+      },
+      "windows-x86_64": {
+        "label": "Windows (x86-64)", "lane": "desktop-windows",
+        "cc": "x86_64-w64-mingw32-gcc", "cxx": "x86_64-w64-mingw32-g++", "ar": "x86_64-w64-mingw32-ar",
+        "exe": ".exe", "package": "zip", "flags": ["-DKHRONOS_STATIC"], "link": ["-static", "-mwindows"], "libs": ["-lwinmm"]
+      }
+    },
+    "graphics": {
+      "gf":     { "libraries": ["sdl2"], "sources": ["game/gf_desktop.c"], "includes": ["game"], "define": "HUB_GRAPHICS_GF" },
+      "raylib": { "libraries": ["raylib"], "define": "HUB_GRAPHICS_RAYLIB" },
+      "sdl2":   { "libraries": ["sdl2"], "define": "HUB_GRAPHICS_SDL2", "wrap": ["SDL_PollEvent"],
+                  "defines": ["-DSDL_MAIN_HANDLED"], "about": "SDL_MAIN_HANDLED: SDL.h would rename main to SDL_main (and refuse int main(void)) on Windows." },
+      "sdl3":   { "libraries": ["sdl3"], "define": "HUB_GRAPHICS_SDL3", "wrap": ["SDL_PollEvent"] },
+      "gles":   { "libraries": ["glfw"], "define": "HUB_GRAPHICS_GLES", "wrap": ["glfwCreateWindow", "glfwMakeContextCurrent", "glfwSwapBuffers"] }
+    },
+    "audio": {
+      "about": "<forge_audio.h> on the desktop: the Forge Audio Engine (shared/native/audio/fae.c) played through miniaudio. Built into the support archive, so only a game that calls audio_* links it.",
+      "libraries": ["miniaudio"], "sources": ["audio/fae.c", "audio/forge_audio_native.c"]
+    },
+    "ui": {
+      "sokol": {
+        "replacesGraphics": true, "define": "HUB_GRAPHICS_SOKOL",
+        "about": "sokol_app owns the window, so GLFW is not linked; SOKOL_GLES3 becomes SOKOL_GLCORE (desktop OpenGL 4.3, which compiles the game's \"#version 300 es\" shaders).",
+        "rewrite": [{ "match": "^([ \\t]*#[ \\t]*define[ \\t]+)SOKOL_GLES3\\b", "replace": "SOKOL_GLCORE" }]
+      }
+    }
+  }
+}

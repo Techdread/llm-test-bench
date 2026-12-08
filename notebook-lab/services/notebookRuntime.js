@@ -8,18 +8,19 @@ import { tableOutputToText } from './sqlCell.js';
 import { runSystemLanguage } from '../../shared/services/wasm-runtimes/runtimeManager.js';
 import { getBackend } from '../../shared/services/runtime-backends.js';
 import { kindAvailable, unavailableKindMessage } from './edition.js';
+import { summaryTable, histogramSpec } from '../../shared/forge/services/nativeLanes/report.js';
 
-export const RUNNABLE_KINDS = new Set(['md', 'js', 'py', 'c', 'rust', 'lua', 'sql', 'java', 'go', 'scala', 'clojure']);
+export const RUNNABLE_KINDS = new Set(['md', 'js', 'py', 'c', 'cpp', 'rust', 'lua', 'sql', 'java', 'go', 'scala', 'clojure']);
 
 // Cell kinds that always run in the Debian guest (v86) — they boot the VM on
 // first use (~30s) and compile under emulation, so they need a far larger
 // ceiling than the wasm/remote runners.
-const DEBIAN_VM_KINDS = new Set(['java', 'go']);
+const DEBIAN_VM_KINDS = new Set(['go']);
 const DEBIAN_VM_TIMEOUT = 600000;
 
 // Languages whose backend can be swapped via the toolbar runtimes dialog —
 // when Debian is the active backend they need the long timeout too.
-const SWAPPABLE_KINDS = new Set(['c', 'rust', 'py', 'scala', 'clojure']);
+const SWAPPABLE_KINDS = new Set(['c', 'rust', 'py', 'scala', 'clojure', 'java']);
 
 export function isRunnableKind(kind) {
   return RUNNABLE_KINDS.has(kind);
@@ -85,6 +86,14 @@ export async function executeCell(cell, options = {}) {
         onStatus: options.onStatus,
         prepare: (lua) => installLuaNb(lua, nbBridge),
       })
+    );
+  } else if (kind === 'cpp') {
+    // C++ compiles on serve.py's build service (spec 347), then runs in a worker here.
+    // `// @lane native` / `// @lane wasm` in the cell's first comments picks the backend for this cell.
+    const lane = (String(cell.source || '').match(/^\s*(?:\/\/[^\n]*\n\s*)*?\/\/\s*@lane\s+(\w+)/) || [])[1];
+    const backend = lane === 'native' || lane === 'host' ? 'host' : lane === 'wasm' || lane === 'browser' ? 'emscripten' : null;
+    result = runResultToNotebookResult(
+      await runSystemLanguage('cpp', cell.source || '', { timeout: options.timeoutMs, onStatus: options.onStatus, backend })
     );
   } else if (SWAPPABLE_KINDS.has(kind)) {
     const timeout = getBackend(kind) === 'debian' ? DEBIAN_VM_TIMEOUT : options.timeoutMs;
@@ -195,6 +204,16 @@ export function runResultToNotebookResult(result) {
   if (stdout) outputs.push({ type: 'text', value: stdout });
   if (result.compileLog) outputs.push({ type: 'text', role: 'compile', value: result.compileLog });
   if (result.stderr) outputs.push({ type: 'text', role: 'stderr', value: result.stderr });
+  // hub_metric() lines from <hub/lab.h> / hub.Lab: a table. Host runs give a
+  // median across repeats with its spread; the browser lane, one run's values.
+  if (Array.isArray(result.metricSummary) && result.metricSummary.length) {
+    outputs.push(summaryTable(result.metricSummary));
+  } else if (Array.isArray(result.metrics) && result.metrics.length) {
+    const rows = result.metrics.map(m => [m.metric, m.value, m.unit || '']);
+    outputs.push({ type: 'table', role: 'metrics', columns: ['metric', 'value', 'unit'], rows, total: rows.length });
+  }
+  for (const histogram of result.histograms || []) outputs.push({ type: 'value', value: histogramSpec(histogram) });
+  if (result.runInfo) outputs.push({ type: 'text', role: 'run-info', value: result.runInfo });
 
   const ok = !!result.runSucceeded;
   return {
@@ -206,6 +225,7 @@ export function runResultToNotebookResult(result) {
       runtimeKind: result.runtimeKind,
       compileSucceeded: result.compileSucceeded,
       durationMs: result.durationMs,
+      ...(result.build ? { build: result.build } : {}),
     },
   };
 }

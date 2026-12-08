@@ -64,10 +64,12 @@ export function promptSetLabel(id) {
 
 // Each seed file loads on its own, so a missing advanced file never costs the
 // core prompts.
+// Resolved against this module, not the page, so the Batch API's headless page
+// (/batch-api/host.html) finds them too.
 const SEED_FILES = [
-  { url: './data/library.json', set: 'core' },
-  { url: './data/library-advanced.json', set: 'advanced' },
-  { url: './data/library-flagship.json', set: 'flagship' },
+  { url: new URL('../data/library.json', import.meta.url).href, set: 'core' },
+  { url: new URL('../data/library-advanced.json', import.meta.url).href, set: 'advanced' },
+  { url: new URL('../data/library-flagship.json', import.meta.url).href, set: 'flagship' },
 ];
 
 let seedsCache = null;

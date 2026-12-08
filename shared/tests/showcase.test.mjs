@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { listShowcaseItems, loadShowcaseItem, resolveShowcaseRoute, showcaseBackHref, showcaseIdFromHash } from '../services/showcase.js';
+import { listShowcaseItems, loadShowcaseItem, resolveShowcaseRoute, showcaseBackHref, showcaseFramed, showcaseIdFromHash } from '../services/showcase.js';
 
 // A fetch stub that answers from a url -> body map and records what was asked.
 function stubFetch(routes) {
@@ -108,4 +108,10 @@ test('without the backend the baked index supplies the posters', async () => {
   const all = await listShowcaseItems({ useApi: true, fetchImpl });
   assert.deepEqual(all.map(it => [it.id, it.posterUrl, it.artUrl]), [['a', '../_showcase/a.jpg', ''], ['b', '', '../_showcase/b.svg']]);
   assert.deepEqual(await listShowcaseItems({ fetchImpl: stubFetch({}).fetchImpl }), []);
+});
+
+test('only the HoloDeck frame flag turns on the framed player', () => {
+  assert.equal(showcaseFramed('?frame=holodeck'), true);
+  assert.equal(showcaseFramed('?x=1&frame=holodeck'), true);
+  for (const other of ['', '?frame=1', '?frame=HoloDeck', '?holodeck']) assert.equal(showcaseFramed(other), false, other);
 });

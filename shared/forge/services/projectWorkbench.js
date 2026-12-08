@@ -249,20 +249,24 @@ export function iterationMetadata({
 
 export function iterationTask({ kind, requestedChange, validation, sourceRunIds = [] }) {
   const instruction = String(requestedChange || '').trim();
-  const issues = (validation?.issues || []).map(item => `- ${item.code}: ${item.message}`).join('\n');
+  // A sound pass is about the sound: only the audio findings go with it.
+  const issues = (validation?.issues || [])
+    .filter(item => kind !== 'sound' || /^audio_/.test(item.code || ''))
+    .map(item => `- ${item.code}: ${item.message}`).join('\n');
   const mode = {
     improve: 'Improve the existing project in place.',
     repair: 'Repair the existing project so its preview and validation pass.',
     continue: 'Continue the unfinished existing project from its current files.',
     merge: 'Use the referenced runs as design input and merge their strongest ideas into this project.',
     agent: 'Review and improve the existing project as an external coding agent.',
+    sound: 'Sound pass: give this game its music and sound effects, or make the ones it has better. Change only the audio: the sound files (data/audio/*.txt for a C game, the audio module for a web game), the calls that play sounds at the right moments, the mute key, and the README\'s Sound section. Do not change gameplay, visuals, controls, levels or difficulty; if a sound needs a hook that does not exist, add the smallest possible call.',
   }[kind] || 'Revise the existing project.';
   return [
     mode,
     'The current project directory is a COPY of the saved parent run. Preserve working features, inspect files before editing, and make focused changes rather than rebuilding blindly.',
     sourceRunIds.length ? `Source runs: ${sourceRunIds.join(', ')}` : '',
     instruction ? `Requested change:\n${instruction}` : '',
-    issues ? `Captured validation/preview failures:\n${issues}` : '',
+    issues ? `${kind === 'sound' ? 'Sound problems the last check found' : 'Captured validation/preview failures'}:\n${issues}` : '',
     'Finish with a complete, portable project and update forge-project.json if the runtime, entrypoint, assets, or controls changed.',
   ].filter(Boolean).join('\n\n');
 }

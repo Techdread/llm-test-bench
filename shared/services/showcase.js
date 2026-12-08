@@ -19,6 +19,17 @@ import { isPublicDistribution } from './distribution.js';
 
 const ROUTE = /^#\/showcase\/([A-Za-z0-9._-]+)$/;
 
+/**
+ * True when a page embeds this showcase route as a picture-in-a-picture (the
+ * public HoloDeck, spec 356, loads `<bench>/?frame=holodeck#/showcase/<id>` on
+ * a 3D face). Players then show only the piece: no app toolbar, no title bar,
+ * and no links that would navigate inside the frame. The embedding page shows
+ * the title, prompt and a full-page link itself.
+ */
+export function showcaseFramed(search = globalThis.location?.search || '') {
+  return new URLSearchParams(search).get('frame') === 'holodeck';
+}
+
 /** The showcase id in the current hash, or '' if this is not a showcase route. */
 export function showcaseIdFromHash(hash = globalThis.location?.hash || '') {
   const m = ROUTE.exec(hash);

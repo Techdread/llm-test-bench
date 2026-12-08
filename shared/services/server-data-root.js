@@ -68,7 +68,10 @@ function concat(parts) {
 
 /** A writable that buffers and sends the finished file on close(). */
 function createWriter(path, initial) {
+  // `bytes` has spare capacity; `size` is the file's length. Capacity doubles, so a
+  // file written in many chunks (a video render) is not copied once per chunk.
   let bytes = initial || new Uint8Array();
+  let size = bytes.byteLength;
   let position = initial ? initial.byteLength : 0;
   let closed = false;
 
@@ -76,11 +79,13 @@ function createWriter(path, initial) {
     const data = toBytes(chunk);
     const end = at + data.byteLength;
     if (end > bytes.byteLength) {
-      const grown = new Uint8Array(end);
-      grown.set(bytes.subarray(0, Math.min(bytes.byteLength, at)));
+      const grown = new Uint8Array(Math.max(end, bytes.byteLength * 2));
+      grown.set(bytes.subarray(0, size));
       bytes = grown;
     }
+    if (at > size) bytes.fill(0, size, at);
     bytes.set(data, at);
+    size = Math.max(size, end);
     position = end;
   };
 
@@ -98,16 +103,17 @@ function createWriter(path, initial) {
       put(input instanceof Blob ? new Uint8Array(await input.arrayBuffer()) : input, position);
     },
     async seek(to) { position = Number(to) || 0; },
-    async truncate(size) {
-      const next = new Uint8Array(Number(size) || 0);
-      next.set(bytes.subarray(0, Math.min(bytes.byteLength, next.byteLength)));
+    async truncate(to) {
+      const next = new Uint8Array(Number(to) || 0);
+      next.set(bytes.subarray(0, Math.min(size, next.byteLength)));
       bytes = next;
-      if (position > bytes.byteLength) position = bytes.byteLength;
+      size = next.byteLength;
+      if (position > size) position = size;
     },
     async close() {
       if (closed) return;
       closed = true;
-      await api('/file', { method: 'PUT', query: { path }, body: bytes });
+      await api('/file', { method: 'PUT', query: { path }, body: bytes.subarray(0, size) });
       forgetTrees();
     },
     // Nothing was sent yet, so abandoning costs nothing.

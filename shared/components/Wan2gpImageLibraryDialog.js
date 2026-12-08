@@ -5,6 +5,11 @@ import {
   listWan2gpImages,
   loadWan2gpImageBlob,
 } from '../services/wan2gp-image-library.js';
+import {
+  listHubImages,
+  loadHubImageBlob,
+  mergeImageLibraries,
+} from '../services/hub-image-library.js';
 
 const ROWS_PER_PAGE = 6;
 const COLUMN_CHOICES = [4, 6, 8];
@@ -29,10 +34,16 @@ function formatDate(timestamp) {
   }
 }
 
+// Lists generated images from two places: what the hub's image apps saved to
+// the data folder (Cute Animals, Game Art Studio, …; see hub-image-library.js)
+// and every WAN2GP GPU's recent job history. `includeSaved={false}` limits it
+// to the GPUs; `excludeApps` hides the calling app's own saves.
 export function Wan2gpImageLibraryDialog({
   appId,
   nodeId,
-  title = 'WAN2GP image library',
+  title = 'Generated image library',
+  includeSaved = true,
+  excludeApps,
   onSelect,
   onClose,
 }) {
@@ -40,7 +51,8 @@ export function Wan2gpImageLibraryDialog({
   const [limit, setLimit] = useState(96);
   const [reloadKey, setReloadKey] = useState(0);
   const [images, setImages] = useState([]);
-  const [node, setNode] = useState(null);
+  const [sources, setSources] = useState([]);
+  const [sourceFilter, setSourceFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
@@ -59,13 +71,39 @@ export function Wan2gpImageLibraryDialog({
     const controller = new AbortController();
     setLoading(true);
     setError('');
-    listWan2gpImages({ limit, nodeId, appId, signal: controller.signal })
-      .then(result => {
+    const skip = [appId, ...(excludeApps || [])].filter(Boolean);
+    Promise.allSettled([
+      listWan2gpImages({ limit, nodeId, appId, signal: controller.signal }),
+      includeSaved ? listHubImages({ signal: controller.signal, exclude: skip }) : Promise.resolve(null),
+    ])
+      .then(([wan, hub]) => {
         if (controller.signal.aborted) return;
-        setImages(result.images);
-        setNode(result.node);
+        const wanImages = wan.status === 'fulfilled' ? wan.value.images : [];
+        const hubImages = hub.status === 'fulfilled' && hub.value ? hub.value.images : [];
+        const merged = mergeImageLibraries(wanImages, hubImages);
+        const counts = merged.reduce((acc, image) => acc.set(image.sourceId, (acc.get(image.sourceId) || 0) + 1), new Map());
+        const next = [];
+        if (hub.status === 'fulfilled' && hub.value) {
+          for (const entry of hub.value.sources) next.push({ ...entry, count: counts.get(entry.id) || 0 });
+          if (!hub.value.rootReady) next.push({ id: 'saved', name: 'Saved app images', count: 0, error: 'no data folder connected' });
+        } else if (hub.status === 'rejected') {
+          next.push({ id: 'saved', name: 'Saved app images', count: 0, error: hub.reason?.message || String(hub.reason) });
+        }
+        if (wan.status === 'fulfilled') {
+          for (const entry of wan.value.nodes || []) {
+            if (entry.sameAs) continue;
+            next.push({ id: `node:${entry.id}`, name: entry.name, count: counts.get(`node:${entry.id}`) || 0, error: entry.error || '' });
+          }
+        } else {
+          next.push({ id: 'wan2gp', name: 'WAN2GP', count: 0, error: wan.reason?.message || String(wan.reason) });
+        }
+        setImages(merged);
+        setSources(next);
         setPage(0);
         setSelectedId('');
+        if (!merged.length && next.every(entry => entry.error)) {
+          setError(next.map(entry => `${entry.name}: ${entry.error}`).join('; '));
+        }
       })
       .catch(reason => {
         if (!controller.signal.aborted) setError(reason?.message || String(reason));
@@ -74,14 +112,18 @@ export function Wan2gpImageLibraryDialog({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [appId, nodeId, limit, reloadKey]);
+  }, [appId, nodeId, limit, reloadKey, includeSaved, (excludeApps || []).join(',')]);
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return images;
-    return images.filter(image => [image.name, image.prompt, image.modelType, image.jobId]
+    const fromSource = sourceFilter ? images.filter(image => image.sourceId === sourceFilter) : images;
+    if (!needle) return fromSource;
+    return fromSource.filter(image => [image.name, image.prompt, image.modelType, image.jobId, image.sourceName]
       .some(value => String(value || '').toLowerCase().includes(needle)));
-  }, [images, query]);
+  }, [images, query, sourceFilter]);
+
+  const listedSources = sources.filter(entry => !entry.error && entry.count > 0);
+  const missingSources = sources.filter(entry => entry.error);
 
   const pageSize = columns * ROWS_PER_PAGE;
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -98,10 +140,11 @@ export function Wan2gpImageLibraryDialog({
   useEffect(() => {
     setPage(0);
     setSelectedId('');
-  }, [query]);
+  }, [query, sourceFilter]);
 
   // WAN2GP has no thumbnail endpoint, so download only the current page and
   // cap concurrency to avoid making a 48-tile view saturate the node/network.
+  // Saved app images are read from the data folder instead.
   useEffect(() => {
     const controller = new AbortController();
     const urls = new Set();
@@ -115,7 +158,9 @@ export function Wan2gpImageLibraryDialog({
         const image = pageImages[cursor++];
         if (!image) return;
         try {
-          const blob = await loadWan2gpImageBlob(image, { nodeId, appId, signal: controller.signal });
+          const blob = image.origin === 'hub'
+            ? await loadHubImageBlob(image)
+            : await loadWan2gpImageBlob(image, { nodeId, appId, signal: controller.signal });
           if (controller.signal.aborted) return;
           const url = URL.createObjectURL(blob);
           urls.add(url);
@@ -179,7 +224,9 @@ export function Wan2gpImageLibraryDialog({
         <header class="modal-header">
           <div class="wan-image-library-heading">
             <h2><i class="fa-solid fa-images"></i> ${title}</h2>
-            <span>${node?.name || 'Active WAN2GP node'} · completed image outputs</span>
+            <span>${listedSources.length
+              ? `${listedSources.length} sources · ${images.length} images · saved by hub apps + WAN2GP GPU history`
+              : 'Saved hub app images + WAN2GP GPU history'}</span>
           </div>
           <button class="btn-icon" onClick=${onClose} title="Close" aria-label="Close image library">
             <i class="fa-solid fa-xmark"></i>
@@ -197,9 +244,16 @@ export function Wan2gpImageLibraryDialog({
               aria-label="Search generated images"
             />
           </label>
+          ${listedSources.length > 1 && html`
+            <label>Source
+              <select value=${sourceFilter} onChange=${event => setSourceFilter(event.target.value)}>
+                <option value="">All sources (${images.length})</option>
+                ${listedSources.map(entry => html`<option value=${entry.id}>${entry.id.startsWith('node:') ? 'GPU: ' : ''}${entry.name} (${entry.count})</option>`)}
+              </select>
+            </label>`}
           <label>History
             <select value=${limit} onChange=${event => setLimit(Number(event.target.value))}>
-              ${LIMIT_CHOICES.map(value => html`<option value=${value}>${value} jobs</option>`)}
+              ${LIMIT_CHOICES.map(value => html`<option value=${value}>${value} jobs per GPU</option>`)}
             </select>
           </label>
           <label>Columns
@@ -213,12 +267,17 @@ export function Wan2gpImageLibraryDialog({
         </div>
 
         ${error && html`<div class="wan-image-library-error"><i class="fa-solid fa-triangle-exclamation"></i> ${error}</div>`}
+        ${!error && !loading && missingSources.length > 0 && html`
+          <div class="wan-image-library-warning">
+            <i class="fa-solid fa-plug-circle-xmark"></i>
+            Not listed: ${missingSources.map(entry => `${entry.name} (${entry.error})`).join('; ')}
+          </div>`}
 
         <div class="modal-body wan-image-library-body">
           ${loading ? html`
             <div class="wan-image-library-empty">
               <i class="fa-solid fa-spinner fa-spin"></i>
-              <strong>Loading WAN2GP history…</strong>
+              <strong>Loading saved images and WAN2GP history…</strong>
             </div>
           ` : pageImages.length ? html`
             <div class="wan-image-library-grid" style=${`--wan-image-columns:${columns}`}>
@@ -229,7 +288,7 @@ export function Wan2gpImageLibraryDialog({
                     class=${`wan-image-library-tile ${selectedId === image.id ? 'selected' : ''}`}
                     onClick=${() => setSelectedId(image.id)}
                     onDblClick=${() => chooseImage(image)}
-                    title=${image.prompt || image.name}
+                    title=${[image.sourceName, image.prompt || image.name].filter(Boolean).join(' · ')}
                     aria-pressed=${selectedId === image.id}
                   >
                     <span class="wan-image-library-thumb">
@@ -240,7 +299,7 @@ export function Wan2gpImageLibraryDialog({
                           : html`<i class="fa-solid fa-spinner fa-spin"></i>`}
                     </span>
                     <span class="wan-image-library-name">${image.name}</span>
-                    <span class="wan-image-library-meta">${image.resolution || image.modelType || formatDate(image.createdAt)}</span>
+                    <span class="wan-image-library-meta">${[listedSources.length > 1 ? image.sourceName : '', formatDate(image.createdAt) || image.resolution || image.modelType].filter(Boolean).join(' · ')}</span>
                   </button>
                 `;
               })}
@@ -249,7 +308,7 @@ export function Wan2gpImageLibraryDialog({
             <div class="wan-image-library-empty">
               <i class="fa-regular fa-images"></i>
               <strong>${query ? 'No images match this search' : 'No generated images found'}</strong>
-              <span>Complete an image job on this WAN2GP node, then refresh.</span>
+              <span>Generate an image in one of the hub's image apps or on a WAN2GP GPU, then refresh.</span>
             </div>
           `}
         </div>

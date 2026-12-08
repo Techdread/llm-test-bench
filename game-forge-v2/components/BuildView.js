@@ -14,6 +14,8 @@ import { normalizeDraftResult } from '../services/promptDrafting.js';
 import { normalizeBudgets } from '../services/budgets.js';
 import { TIME_LIMITS_WHEN_ON } from '../../shared/forge/services/budgets.js';
 import { TurnLimitInput } from '../../shared/forge/components/TurnLimitInput.js';
+import { BuildOptions } from './BuildOptions.js';
+import { runBuildOptions } from '../services/buildOptions.js';
 
 export function BuildView({
   game, running, steps, telemetry, doneSummary, buildError,
@@ -22,6 +24,7 @@ export function BuildView({
   onRun, onCancel, onCancelAll, onHeal, onImprove, activeRunCount = 0,
   pauseState = 'running', pauseContext = null, canPause = false, onPause, onResume,
   maxTurns, onMaxTurns, imageAssets, onImageAssets,
+  buildOptions, onBuildOptions,
   projectHandle, previewNonce, rating, onRate,
   coachPolicy, onOpenSettings, hasRoot,
   lifecycleStatus, stopReason, validation,
@@ -100,7 +103,7 @@ export function BuildView({
             title=${hasRoot ? 'Start a new independent run' : 'Connect a data root first'}
             onClick=${onRun}>
             <i class=${`fas ${iterationRequest ? 'fa-code-branch' : 'fa-hammer'}`}></i>
-            ${activeRunCount > 0 ? 'Build another' : (iterationRequest ? iterationButtonLabel(iterationRequest.kind) : 'Build')}
+            ${activeRunCount > 0 ? 'Build another' : (iterationRequest ? iterationLabel(iterationRequest) : 'Build')}
           </button>
           ${running && canPause && (paused
             ? html`<button class="gf-btn gf-primary gf-resume" onClick=${onResume}
@@ -121,6 +124,13 @@ export function BuildView({
               title="Cancel every active generation"><i class="fas fa-stop-circle"></i> Cancel all</button>`}
         </div>
       </div>
+      ${onBuildOptions && html`
+        <${BuildOptions}
+          value=${iterationRequest ? runBuildOptions(buildOptions, iterationRequest) : buildOptions}
+          onChange=${next => onBuildOptions(iterationRequest ? { ...buildOptions, levelEditor: next.levelEditor, sound: next.sound } : next)}
+          targetStack=${game.targetStack}
+          disabled=${running}
+          inherited=${!!iterationRequest?.sources?.[0]?.meta} />`}
       ${!hasRoot && html`<div class="gf-warn"><i class="fas fa-triangle-exclamation"></i> No data root connected — click the folder icon in the toolbar. Builds are written to disk under it.</div>`}
       ${isAgent && html`<div class="gf-warn gf-warn-agent"><i class="fas fa-robot"></i> External agent (<b>${agent?.label || agentId}</b>) runs on your machine via the local bridge — it can write files${agent?.shell ? ' and run shell commands' : ''} inside this run's project directory. It uses your own CLI login.${agent?.proseOnly ? ' This CLI reports no structured events, so the trace shows its messages only — watch the preview for progress.' : ''}</div>`}
       ${running && pauseState !== 'running' && html`
@@ -140,7 +150,7 @@ export function BuildView({
       ${iterationRequest && html`
         <div class="gf-iteration-banner">
           <i class="fas fa-code-branch"></i>
-          <span><b>${iterationButtonLabel(iterationRequest.kind)}</b> from ${iterationRequest.sources.map(source => source.runId).join(' + ')}
+          <span><b>${iterationLabel(iterationRequest)}</b> from ${iterationRequest.sources.map(source => source.runId).join(' + ')}
             ${iterationRequest.requestedChange ? html` — ${iterationRequest.requestedChange}` : ''}
             <br/>Starting this creates a new append-only run; the source run is never overwritten.</span>
         </div>`}
@@ -253,6 +263,10 @@ function pauseLabel(context) {
   if (context.phase === 'before-tool') return `${context.tool} (turn ${context.turn})`;
   if (context.phase === 'before-turn') return `turn ${context.turn}`;
   return context.phase || '';
+}
+
+function iterationLabel(request) {
+  return request?.openTerminal ? 'Copy and open terminal' : iterationButtonLabel(request?.kind);
 }
 
 function iterationButtonLabel(kind) {

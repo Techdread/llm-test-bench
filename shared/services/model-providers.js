@@ -17,6 +17,7 @@ import * as unslothStudioAdapter from './providers-unsloth-studio.js';
 import * as openAiCompatibleAdapter from './providers-openai-compatible.js';
 import * as cliAgentAdapter from './providers-cli-agent.js';
 import * as ensembleAdapter from './providers-ensemble.js';
+import * as browserLocalAdapter from './providers-browser-local.js';
 import { isAgentBridgeReachable } from './agent-backend.js';
 import { withTelemetry, messagesText } from './generation-telemetry.js';
 import {
@@ -53,6 +54,7 @@ const adapters = {
   [openAiCompatibleAdapter.PROVIDER_TYPE]: openAiCompatibleAdapter,
   [cliAgentAdapter.PROVIDER_TYPE]: cliAgentAdapter,
   [ensembleAdapter.PROVIDER_TYPE]: ensembleAdapter,
+  [browserLocalAdapter.PROVIDER_TYPE]: browserLocalAdapter,
 };
 
 /**
@@ -153,6 +155,29 @@ export function getEnsembleProviders() {
   return ensembleAdapter.hasEnsembles() ? [ensembleAdapter.createProvider()] : [];
 }
 
+/**
+ * In-tab models ("In this tab"): the small models Browser LLM OS runs in the
+ * browser, offered while serve.py's model service answers and at least one is
+ * downloaded. Synthetic like the CLI agents; the probe is lazy.
+ */
+export function getBrowserLocalProviders() {
+  return browserLocalAdapter.listProviders();
+}
+
+/** Re-check the model service (e.g. after a download finished). */
+export async function refreshBrowserLocalProviders() {
+  return browserLocalAdapter.probeBrowserModels({ refresh: true });
+}
+
+function syntheticProviders() {
+  return [...getCliAgentProviders(), ...getEnsembleProviders(), ...getBrowserLocalProviders()];
+}
+
+/** Settle both lazy probes so synthetic rows appear all at once, not mid-render. */
+async function settleProbes({ refresh = false } = {}) {
+  await Promise.all([probeCliBridge({ refresh }), browserLocalAdapter.probeBrowserModels({ refresh })]);
+}
+
 function isSyntheticProvider(provider) {
   return provider?.synthetic === true || cliAgentAdapter.isCliAgentProviderId(provider?.id);
 }
@@ -200,6 +225,11 @@ export function getProvider(providerId) {
   if (ensembleAdapter.isEnsembleProviderId(providerId)) {
     return ensembleAdapter.createProvider();
   }
+  // Resolves while the model service is down too, so a restored selection
+  // fails with the adapter's own message rather than "not found".
+  if (browserLocalAdapter.isBrowserLocalProviderId(providerId)) {
+    return browserLocalAdapter.createProvider();
+  }
   return getProviders().find(p => p.id === providerId) || null;
 }
 
@@ -244,7 +274,7 @@ export function removeProvider(providerId) {
  * Get only enabled providers.
  */
 export function getEnabledProviders() {
-  return [...getProviders().filter(p => p.enabled !== false), ...getCliAgentProviders(), ...getEnsembleProviders()];
+  return [...getProviders().filter(p => p.enabled !== false), ...syntheticProviders()];
 }
 
 /**
@@ -477,8 +507,8 @@ async function collectModels(providers, options = {}) {
 export async function fetchAllModels(options = {}) {
   // Settle the bridge probe first so the CLI agent rows are either all there or
   // all absent, rather than appearing a moment after the picker renders.
-  await probeCliBridge();
-  return collectModels([...getProviders(), ...getCliAgentProviders(), ...getEnsembleProviders()], options);
+  await settleProbes();
+  return collectModels([...getProviders(), ...syntheticProviders()], options);
 }
 
 /**
@@ -487,7 +517,7 @@ export async function fetchAllModels(options = {}) {
  * `onPartial` removes even that for a picker that can fill in as it goes.
  */
 export async function fetchEnabledModels(options = {}) {
-  await probeCliBridge();
+  await settleProbes();
   return collectModels(getEnabledProviders(), options);
 }
 
@@ -503,8 +533,8 @@ export async function refreshProviderModels(providerId, options = {}) {
  * Refresh model cache for all providers.
  */
 export async function refreshAllModels(options = {}) {
-  await refreshCliAgentProviders();
-  const providers = [...getProviders(), ...getCliAgentProviders()];
+  await settleProbes({ refresh: true });
+  const providers = [...getProviders(), ...getCliAgentProviders(), ...getBrowserLocalProviders()];
   for (const p of providers) {
     clearModelCache(p.id);
   }
@@ -723,7 +753,14 @@ function rawChatCompletion(provider, { modelId, messages, tools, appTitle, telem
  * @returns {Promise<string|Object>} Full accumulated assistant text by default,
  * or an OpenAI-style response object when `returnResponse` is true.
  */
-export async function streamChatCompletion({ providerId, modelId, messages, tools, toolChoice, appTitle, onChunk, returnResponse = false, signal, params, timeouts, telemetryMeta, agentBudgets }) {
+/**
+ * `onAgentEvent` / `onAgentLive` are only called for local CLI agent providers,
+ * as in streamChat — the run's tool calls and its live thinking/text tail, for
+ * an app that renders an `AgentTrace` (e.g. a vision critic sent images, which
+ * streamChat cannot carry). `onAgentStart(runId)` hands back the bridge run id,
+ * so the caller can pause/resume that agent. Every other adapter ignores them.
+ */
+export async function streamChatCompletion({ providerId, modelId, messages, tools, toolChoice, appTitle, onChunk, returnResponse = false, signal, params, timeouts, telemetryMeta, agentBudgets, onAgentEvent, onAgentLive, onAgentStart }) {
   const provider = getProvider(providerId);
   if (!provider) throw new Error(`Provider "${providerId}" not found`);
   if (provider.enabled === false) throw new Error(`Provider "${provider.name}" is disabled`);
@@ -737,7 +774,7 @@ export async function streamChatCompletion({ providerId, modelId, messages, tool
     if (adapter.streamChatCompletion) {
       return adapter.streamChatCompletion({
         provider, modelId, messages, tools, toolChoice, appTitle, onChunk: chunk, returnResponse, signal,
-        params, timeouts, telemetry, agentBudgets,
+        params, timeouts, telemetry, agentBudgets, onAgentEvent, onAgentLive, onAgentStart,
       });
     }
 

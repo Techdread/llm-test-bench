@@ -1,31 +1,33 @@
+// New batch — pick the executor, the games and the options, then hand the
+// batch to the controller. Progress and review live in the Batches view, so
+// this dialog closes as soon as the batch starts.
+
 import { html } from 'htm/preact';
-import { useState, useEffect } from 'preact/hooks';
-import { getAllPrompts } from '../services/library.js';
+import { useState, useEffect, useMemo } from 'preact/hooks';
+import { filterPrompts, getAllPrompts } from '../services/library.js';
 import { AGENTS, listAgentModels } from '../services/agentBackend.js';
 import { TurnLimitInput } from '../../shared/forge/components/TurnLimitInput.js';
-
-const STATUS_ICON = {
-  built: 'fa-check gf-ok', completed: 'fa-check gf-ok',
-  passed: 'fa-circle-check gf-ok', warned: 'fa-triangle-exclamation',
-  failed: 'fa-circle-xmark gf-bad',
-  error: 'fa-xmark gf-bad', cancelled: 'fa-ban', skipped: 'fa-forward gf-muted',
-  building: 'fa-spinner fa-spin', pending: 'fa-circle gf-muted',
-};
+import { DEFAULT_BATCH_OPTIONS } from '../services/batchPlan.js';
 
 export function BatchDialog({
-  modelName, modelId, running, index, total, current, results, totals,
+  modelName, modelId, providerId,
   initialBackend = 'model', initialAgentId = 'claude-code', initialAgentModel = '',
-  onStart, onCancel, onClose,
+  busy = false, onStart, onClose,
 }) {
   const [prompts, setPrompts] = useState([]);
   const [selected, setSelected] = useState(() => new Set());
-  const [skipExisting, setSkipExisting] = useState(false);
-  const [delayMs, setDelayMs] = useState(0);
-  const [maxTurns, setMaxTurns] = useState(40);
+  const [query, setQuery] = useState('');
+  const [name, setName] = useState('');
+  const [skipExisting, setSkipExisting] = useState(DEFAULT_BATCH_OPTIONS.skipExisting);
+  const [delayMs, setDelayMs] = useState(DEFAULT_BATCH_OPTIONS.delayMs);
+  const [maxTurns, setMaxTurns] = useState(DEFAULT_BATCH_OPTIONS.maxTurns);
+  const [breakerFailures, setBreakerFailures] = useState(DEFAULT_BATCH_OPTIONS.breakerFailures);
+  const [autoResume, setAutoResume] = useState(DEFAULT_BATCH_OPTIONS.autoResume);
   const [backend, setBackend] = useState(initialBackend === 'agent' ? 'agent' : 'model');
   const [agentId, setAgentId] = useState(initialAgentId || 'claude-code');
   const [agentModel, setAgentModel] = useState(initialAgentModel || '');
   const [availableAgentModels, setAvailableAgentModels] = useState([]);
+  const [starting, setStarting] = useState(false);
 
   useEffect(() => {
     getAllPrompts().then(ps => { setPrompts(ps); setSelected(new Set(ps.map(p => p.id))); });
@@ -37,34 +39,48 @@ export function BatchDialog({
     return () => { live = false; };
   }, [backend, agentId]);
 
+  const shown = useMemo(() => filterPrompts(prompts, { query }), [prompts, query]);
   const toggle = (id) => setSelected(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  const allOn = prompts.length > 0 && selected.size === prompts.length;
-  const toggleAll = () => setSelected(allOn ? new Set() : new Set(prompts.map(p => p.id)));
-
-  const start = () => onStart({
-    games: prompts.filter(p => selected.has(p.id)),
-    backend,
-    agentId: backend === 'agent' ? agentId : null,
-    agentModel: backend === 'agent' ? agentModel.trim() : null,
-    skipExisting, delayMs: +delayMs || 0, maxTurns: +maxTurns || 40,
+  const shownOn = shown.length > 0 && shown.every(p => selected.has(p.id));
+  const toggleShown = () => setSelected(s => {
+    const n = new Set(s);
+    for (const p of shown) { if (shownOn) n.delete(p.id); else n.add(p.id); }
+    return n;
   });
 
-  const done = !!totals;
   const selectedAgent = AGENTS.find(agent => agent.id === agentId);
   const executorReady = backend === 'agent' ? !!selectedAgent : !!modelId;
-  const resultByTitle = new Map((results || []).map(r => [r.title, r]));
+
+  const start = async () => {
+    setStarting(true);
+    try {
+      await onStart({
+        name,
+        games: prompts.filter(p => selected.has(p.id)),
+        executor: backend === 'agent'
+          ? { backend: 'agent', agentId, agentModel: agentModel.trim() || null }
+          : { backend: 'model', providerId, modelId, modelName: modelName || modelId },
+        options: {
+          skipExisting, delayMs: +delayMs || 0, maxTurns: +maxTurns || 40,
+          breakerFailures: Math.max(0, +breakerFailures || 0), autoResume,
+        },
+      });
+    } finally {
+      setStarting(false);
+    }
+  };
 
   return html`
     <div class="gf-modal-backdrop">
       <div class="gf-modal gf-batch" onClick=${e => e.stopPropagation()}>
         <div class="gf-batch-head">
-          <h2><i class="fas fa-layer-group"></i> Batch build</h2>
-          <button class="gf-icon-btn" onClick=${() => { if (!running) onClose(); }} disabled=${running}><i class="fas fa-xmark"></i></button>
+          <h2><i class="fas fa-layer-group"></i> New batch</h2>
+          <button class="gf-icon-btn" onClick=${onClose}><i class="fas fa-xmark"></i></button>
         </div>
         <div class="gf-batch-model">
           <label>
             AI executor
-            <select data-testid="batch-executor" disabled=${running || done}
+            <select data-testid="batch-executor"
               value=${backend === 'agent' ? `agent:${agentId}` : 'model'}
               onChange=${event => {
                 const value = event.target.value;
@@ -88,7 +104,7 @@ export function BatchDialog({
               <label>
                 CLI model <span class="gf-muted">(optional)</span>
                 <input data-testid="batch-agent-model" type="text" list="game-forge-v2-batch-agent-models"
-                  value=${agentModel} disabled=${running || done}
+                  value=${agentModel}
                   placeholder="Use CLI default" onInput=${event => setAgentModel(event.target.value)} />
               </label>
               <datalist id="game-forge-v2-batch-agent-models">
@@ -96,60 +112,49 @@ export function BatchDialog({
               </datalist>
               <span class="gf-muted">${selectedAgent?.label || agentId} runs through the local serve.py agent bridge.</span>
             `}
+          <label>
+            Name <span class="gf-muted">(optional)</span>
+            <input type="text" value=${name} placeholder="e.g. Overnight arcade set" onInput=${e => setName(e.target.value)} />
+          </label>
         </div>
 
-        ${!running && !done && html`
-          <div class="gf-batch-options">
-            <label><input type="checkbox" checked=${skipExisting} onChange=${e => setSkipExisting(e.target.checked)} /> Skip games already built by this AI executor</label>
-            <label>Delay between games (ms) <input type="number" min="0" step="500" value=${delayMs} onInput=${e => setDelayMs(e.target.value)} /></label>
-            <label>Max turns <${TurnLimitInput} value=${maxTurns} onChange=${setMaxTurns} /></label>
-          </div>
-          <div class="gf-batch-selecthead">
-            <button class="gf-chip ${allOn ? 'active' : ''}" onClick=${toggleAll}>${allOn ? 'Clear all' : 'Select all'}</button>
-            <span class="gf-muted">${selected.size} / ${prompts.length} selected</span>
-          </div>`}
+        <div class="gf-batch-options">
+          <label><input type="checkbox" checked=${skipExisting} onChange=${e => setSkipExisting(e.target.checked)} /> Skip games already built by this AI executor</label>
+          <label>Delay between games (ms) <input type="number" min="0" step="500" value=${delayMs} onInput=${e => setDelayMs(e.target.value)} /></label>
+          <label>Max turns <${TurnLimitInput} value=${maxTurns} onChange=${setMaxTurns} /></label>
+        </div>
+        <div class="gf-batch-options">
+          <label title="An out-of-credit, logged-out or rate-limited account usually fails every game instantly without writing anything — this pauses the batch instead of burning through the list. 0 = never.">
+            Pause after <input type="number" min="0" step="1" value=${breakerFailures} onInput=${e => setBreakerFailures(e.target.value)} /> empty failures in a row
+          </label>
+          <label title="When the CLI or provider reports a usage / credit limit the batch always pauses. With this on it also resumes itself at the reset time (or on a 15 → 30 → 60 min backoff if no time was given).">
+            <input type="checkbox" checked=${autoResume} onChange=${e => setAutoResume(e.target.checked)} /> Resume automatically when a limit resets
+          </label>
+        </div>
+
+        <div class="gf-batch-selecthead">
+          <input class="gf-batch-search" type="search" placeholder="Filter games…" value=${query} onInput=${e => setQuery(e.target.value)} />
+          <button class=${`gf-chip ${shownOn ? 'active' : ''}`} onClick=${toggleShown}>
+            ${shownOn ? 'Clear' : 'Select'} ${query ? `${shown.length} shown` : 'all'}
+          </button>
+          <span class="gf-muted">${selected.size} / ${prompts.length} selected</span>
+        </div>
 
         <div class="gf-batch-list">
-          ${prompts.map(p => {
-            const r = resultByTitle.get(p.title);
-            let st = 'pending';
-            if (running && current?.id === p.id) st = 'building';
-            else if (r) st = r.status;
-            const showCheck = !running && !done;
-            return html`
-              <div class="gf-batch-row" key=${p.id}>
-                ${showCheck
-                  ? html`<input type="checkbox" checked=${selected.has(p.id)} onChange=${() => toggle(p.id)} />`
-                  : html`<i class=${`fas ${STATUS_ICON[st] || 'fa-circle gf-muted'}`}></i>`}
-                <span class="gf-batch-title">${p.title}</span>
-                <span class="gf-stack">${p.targetStack}</span>
-                ${r?.telemetry && html`<span class="gf-muted">${r.telemetry.filesWritten} files · ${Math.round((r.telemetry.elapsedMs || 0) / 1000)}s</span>`}
-                ${r?.error && html`<span class="gf-bad gf-batch-err" title=${r.error}>${r.error}</span>`}
-              </div>`;
-          })}
+          ${shown.map(p => html`
+            <label class="gf-batch-row" key=${p.id}>
+              <input type="checkbox" checked=${selected.has(p.id)} onChange=${() => toggle(p.id)} />
+              <span class="gf-batch-title">${p.title}</span>
+              <span class="gf-stack">${p.targetStack}</span>
+            </label>`)}
         </div>
 
-        ${running && html`
-          <div class="gf-batch-progress">
-            <div class="gf-batch-bar"><div class="gf-batch-fill" style=${{ width: `${total ? (index / total) * 100 : 0}%` }}></div></div>
-            <div class="gf-muted">Building ${index + 1} / ${total}: <b>${current?.title || ''}</b></div>
-          </div>`}
-
-        ${done && html`
-          <div class="gf-done">
-            <i class="fas fa-flag-checkered"></i> ${totals.built} built · ${totals.failed} failed · ${totals.skipped} skipped${totals.cancelled ? ` · ${totals.cancelled} cancelled` : ''}
-          </div>`}
-
+        ${busy && html`<div class="gf-muted">A batch is already running. Pause or stop it in Batches to start another.</div>`}
         <div class="gf-modal-actions">
-          ${running
-            ? html`<button class="gf-btn gf-danger" onClick=${onCancel}><i class="fas fa-stop"></i> Cancel</button>`
-            : done
-              ? html`<button class="gf-btn gf-primary" onClick=${onClose}>Close</button>`
-              : html`
-                <button class="gf-btn" onClick=${onClose}>Cancel</button>
-                <button class="gf-btn gf-primary" disabled=${!executorReady || selected.size === 0} onClick=${start}>
-                  <i class="fas fa-play"></i> Build ${selected.size} game${selected.size === 1 ? '' : 's'}
-                </button>`}
+          <button class="gf-btn" onClick=${onClose}>Cancel</button>
+          <button class="gf-btn gf-primary" disabled=${busy || starting || !executorReady || selected.size === 0} onClick=${start}>
+            <i class="fas fa-play"></i> Build ${selected.size} game${selected.size === 1 ? '' : 's'}
+          </button>
         </div>
       </div>
     </div>`;

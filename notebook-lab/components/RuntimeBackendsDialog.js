@@ -24,7 +24,9 @@ import {
 const LANG_META = {
   py:   { title: 'Python',  icon: 'fa-brands fa-python', cellKind: 'py' },
   rust: { title: 'Rust',    icon: 'fa-solid fa-gear',    cellKind: 'rust' },
-  c:    { title: 'C / C++', icon: 'fa-solid fa-code',    cellKind: 'c' },
+  c:    { title: 'C',       icon: 'fa-solid fa-code',    cellKind: 'c' },
+  cpp:  { title: 'C++',     icon: 'fa-solid fa-code',    cellKind: 'cpp' },
+  java: { title: 'Java',    icon: 'fa-brands fa-java',   cellKind: 'java' },
   scala:{ title: 'Scala',   icon: 'fa-solid fa-code',    cellKind: 'scala' },
 };
 

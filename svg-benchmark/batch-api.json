@@ -1,0 +1,22 @@
+{
+  "id": "svg-benchmark",
+  "title": "SVG Benchmark",
+  "summary": "One model draws SVGs for the benchmark prompts. Each SVG is validated (optionally fixed by the same model), scored against a reference image when the benchmark has one, motion-checked for the animated set, and saved as a submission.",
+  "item": "one SVG submission per prompt",
+  "promptFields": ["id", "title", "set", "category", "difficulty", "tags"],
+  "promptSets": ["core", "animated"],
+  "viewUrl": "/svg-benchmark/#/runs",
+  "results": "Saved as submissions under the data root's svg-benchmark/svg-data/benchmarks/<slug>/submissions/, tagged batch.launchedBy = api and batch.apiJobId. Each item's result: submissionIds, valid, healed, autoScore (0..1 or null), animation (animated set).",
+  "options": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "heal": { "type": "boolean", "default": true, "description": "Ask the same model to fix an SVG that does not parse." },
+      "healAttempts": { "type": "integer", "default": 1, "minimum": 1, "maximum": 5, "description": "Fix attempts per prompt." },
+      "saveBothOnHeal": { "type": "boolean", "default": true, "description": "Keep the broken original as well as the fixed SVG." },
+      "skipExisting": { "type": "boolean", "default": false, "description": "Skip prompts this model already has a submission for." },
+      "delayMs": { "type": "integer", "default": 0, "minimum": 0, "maximum": 600000, "description": "Wait between prompts." },
+      "apiRetries": { "type": "integer", "default": 0, "minimum": 0, "maximum": 5, "description": "Retries when a model call fails." }
+    }
+  }
+}

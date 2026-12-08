@@ -54,8 +54,8 @@ export function BriefPanel({
           <div class="us-note">PNG, JPEG or WebP. Resized to 1024px.</div>
         </div>
         <button class="us-btn us-btn-sm" disabled=${busy} onClick=${onWanLibrary}
-                title="Pick a reference from images WAN2GP has already generated">
-          <i class="fas fa-photo-film"></i> Choose from WAN2GP
+                title="Pick a reference from images the hub's image apps have saved (Cute Animals, Game Art Studio, …) or either WAN2GP GPU has made">
+          <i class="fas fa-photo-film"></i> Choose a generated image
         </button>
         <input ref=${inputRef} type="file" hidden multiple
                accept="image/png,image/jpeg,image/webp"

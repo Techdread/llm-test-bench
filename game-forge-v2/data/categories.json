@@ -25,6 +25,7 @@
     { "id": "pc-2020s", "title": "PC 2020s", "order": 46 },
     { "id": "modern-indie", "title": "Modern Indie", "order": 50 },
     { "id": "forge-originals", "title": "Forge Originals", "order": 55 },
+    { "id": "c-games", "title": "C in the Browser", "order": 57 },
     { "id": "quest-vr", "title": "Quest 3 Browser VR", "order": 60 },
     { "id": "custom", "title": "Custom", "order": 900 }
   ]

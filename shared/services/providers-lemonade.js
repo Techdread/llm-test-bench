@@ -3,12 +3,14 @@
 
 import { applyParams, withUsageReporting, createRunStats } from './gen-params.js';
 import { localNetworkFetch } from './local-network.js';
+import { NO_TIME_LIMIT } from './call-limits.js';
 
 export const PROVIDER_TYPE = 'lemonade';
 
 const DEFAULT_TIMEOUT = 30000;
-const DEFAULT_STREAM_INACTIVITY_TIMEOUT = 600000;
-const DEFAULT_GENERATION_TIMEOUT = 600000;
+// No time limit on a generation unless the provider's settings or the caller set one (see call-limits.js).
+const DEFAULT_STREAM_INACTIVITY_TIMEOUT = NO_TIME_LIMIT;
+const DEFAULT_GENERATION_TIMEOUT = NO_TIME_LIMIT;
 
 function normalizeBaseUrl(url) {
   return String(url || '').replace(/\/+$/, '');

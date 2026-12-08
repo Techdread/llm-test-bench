@@ -369,12 +369,18 @@ async function writeRegistryAtomic(root, registry) {
 
 /**
  * Read-modify-write helper. `mutator(registry)` may return a new registry
- * or mutate in place; either way the result is persisted.
+ * or mutate in place; either way the result is persisted — but only when it
+ * actually changed. ensureAppNamespace runs on every read path (listing runs,
+ * loading a project), so an unconditional write turned a burst of parallel
+ * reads into a burst of parallel writes on this one file, which Chrome
+ * refuses ("Failed to create swap file") and which risks a torn registry.
  */
 export async function updateRegistry(mutator) {
   const root = await ensureRoot();
   const reg = await readRegistry(root);
+  const before = JSON.stringify(reg);
   const next = (await mutator(reg)) || reg;
+  if (JSON.stringify(next) === before) return next;
   await writeRegistryAtomic(root, next);
   return next;
 }

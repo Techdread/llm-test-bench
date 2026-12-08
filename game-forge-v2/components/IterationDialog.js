@@ -18,6 +18,11 @@ const COPY = {
     hint: 'Copies the project and attaches its captured validation and runtime errors to the repair task.',
     placeholder: 'Optional additional repair guidance…',
   },
+  sound: {
+    title: 'Sound pass',
+    hint: 'Copies the run into a new one and gives it music and sound effects, or better ones, without touching the gameplay. It adds the Music & sound requirement and passes on the sound problems the last check found. The original run is preserved.',
+    placeholder: 'Optional: darker music for the boss, punchier explosions, a calmer title theme…',
+  },
   continue: {
     title: 'Continue unfinished run',
     hint: 'Copies the current files and recent trace context so the backend can continue from durable state.',
@@ -97,7 +102,7 @@ export function IterationDialog({ kind, sources, validation, onSubmit, onClose, 
         <div class="gf-modal-actions">
           <button class="gf-btn" onClick=${close}>Cancel</button>
           <button class="gf-btn gf-primary"
-            disabled=${busy || (kind !== 'fork' && !instruction.trim() && kind !== 'repair' && kind !== 'continue')}
+            disabled=${busy || (kind !== 'fork' && !instruction.trim() && kind !== 'repair' && kind !== 'continue' && kind !== 'sound')}
             onClick=${() => {
               if (kind === 'improve' && suggestionOptions?.backend === 'model' && !suggestionOptions.modelId) {
                 setError('Select a model in the toolbar before applying improvements.');

@@ -39,13 +39,15 @@ export function normalizeLevelIndex(value) {
       inspiredBy: String(entry.inspiredBy || ''),
       tags: Array.isArray(entry.tags) ? entry.tags.map(String) : [],
       watchFor: String(entry.watchFor || ''),
+      libraries: Array.isArray(entry.libraries) ? entry.libraries.map(String).filter(Boolean) : [],
     }];
   });
 }
 
 /**
- * A level as a buildable library prompt: the base game's era, stack, category
- * and libraries, with the level's own id, title, text and watch-for.
+ * A level as a buildable library prompt: the base game's era, stack and
+ * category, with the level's own id, title, text and watch-for. A level that
+ * names libraries (three.js for a 3D world) uses those instead of the base's.
  */
 export function levelPrompt(base, entry, text) {
   return {
@@ -55,6 +57,7 @@ export function levelPrompt(base, entry, text) {
     prompt: String(text || ''),
     watchFor: entry.watchFor || base.watchFor || '',
     tags: [...new Set([...(base.tags || []), ...entry.tags])],
+    libraries: entry.libraries?.length ? [...entry.libraries] : (base.libraries || []),
     level: entry.level,
     basedOn: base.id,
     inspiredBy: entry.inspiredBy || base.title,
@@ -104,22 +107,21 @@ export async function loadPromptLevels(seeds, { fetchImpl = globalThis.fetch, ba
   return byBase;
 }
 
+/** The bodies of every fenced block of one kind (```maze, ```stage …) in a prompt. */
+export function fencedBlocks(text, kind) {
+  const bodies = [];
+  const pattern = new RegExp('```' + kind + '\\n([\\s\\S]*?)```', 'g');
+  let match;
+  while ((match = pattern.exec(String(text || '')))) bodies.push(match[1].replace(/\n$/, ''));
+  return bodies;
+}
+
 /** The fenced ```maze blocks in a prompt, each as an array of rows. */
 export function mazesInPrompt(text) {
-  const mazes = [];
-  const pattern = /```maze\n([\s\S]*?)```/g;
-  let match;
-  while ((match = pattern.exec(String(text || '')))) {
-    mazes.push(match[1].replace(/\n$/, '').split('\n'));
-  }
-  return mazes;
+  return fencedBlocks(text, 'maze').map(body => body.split('\n'));
 }
 
 /** The fenced ```level blocks in a prompt (sector maps), parsed. */
 export function levelMapsInPrompt(text) {
-  const levels = [];
-  const pattern = /```level\n([\s\S]*?)```/g;
-  let match;
-  while ((match = pattern.exec(String(text || '')))) levels.push(JSON.parse(match[1]));
-  return levels;
+  return fencedBlocks(text, 'level').map(body => JSON.parse(body));
 }

@@ -3,6 +3,7 @@
 import { hashSource } from './cellMetadata.js';
 import {
   C_GUIDE,
+  CPP_GUIDE,
   CLOJURE_GUIDE,
   HTML_NB_BRIDGE_GUIDE,
   JS_RETURN_GUIDE,
@@ -13,11 +14,11 @@ import {
 } from './generationContext.js';
 
 export const SUPPORTED_NOTEBOOK_KINDS = new Set([
-  'md', 'js', 'py', 'c', 'rust', 'lua', 'sql', 'java', 'go', 'scala', 'clojure', 'html', 'ui', 'chart',
+  'md', 'js', 'py', 'c', 'cpp', 'rust', 'lua', 'sql', 'java', 'go', 'scala', 'clojure', 'html', 'ui', 'chart',
 ]);
 
 export const NOTEBOOK_LANGUAGE_KINDS = Object.freeze([
-  'py', 'js', 'html', 'c', 'rust', 'lua', 'sql', 'java', 'go', 'scala', 'clojure',
+  'py', 'js', 'html', 'c', 'cpp', 'rust', 'lua', 'sql', 'java', 'go', 'scala', 'clojure',
 ]);
 
 export const NOTEBOOK_VISUAL_OUTPUTS = Object.freeze([
@@ -255,6 +256,7 @@ export function buildNotebookGenerationSystemPrompt({ unavailable = [] } = {}) {
   const languageRules = [
     compiled.length && `- ${compiled.join('/')} cells are complete executable programs. They can publish data by printing __NB_SET__ {"key":"name","value":...} but cannot read notebook state.`,
     !blocked.has('c') && `- C cells are complete single-file programs with main(). ${C_GUIDE}`,
+    !blocked.has('cpp') && `- ${CPP_GUIDE}`,
     !blocked.has('lua') && `- Lua cells are complete Lua 5.4 programs. ${LUA_NB_GUIDE}`,
     !blocked.has('clojure') && `- ${CLOJURE_GUIDE}`,
     `- Use SQL cells to filter, join, group and rank data that earlier cells put in nb. ${SQL_GUIDE}`,

@@ -1,0 +1,16 @@
+/* The shared live terminal: shared/components/AgentTerminal.js (Agent Terminal,
+   Game Forge's "Terminal"). Load it with shared/lib/xterm/6.0.0/xterm.css. */
+.agent-term { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
+.agent-term-box { flex: 1; min-height: 0; padding: 4px 0 0 6px; }
+.agent-term-box .xterm { height: 100%; }
+.agent-term-lock, .agent-term-status { display: flex; align-items: center; gap: 10px; padding: 6px 12px; font-size: 13px; background: color-mix(in srgb, #f5a524 18%, var(--bg-primary)); border-bottom: 1px solid var(--border-color); }
+.agent-term-status { background: var(--bg-tertiary); color: var(--text-muted); }
+.agent-term-lock.flash { animation: at-flash .4s ease 2; }
+@keyframes at-flash { 50% { background: color-mix(in srgb, #f5a524 45%, var(--bg-primary)); } }
+.agent-term-keys { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; border-top: 1px solid var(--border-color); background: var(--bg-primary); flex: none; }
+.agent-term-key { min-width: 44px; min-height: 40px; padding: 0 10px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-secondary); color: var(--text-primary); font: 600 14px var(--font-mono, monospace); cursor: pointer; touch-action: manipulation; }
+.agent-term-key:active { background: var(--bg-tertiary); }
+.agent-term-key.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.agent-term-paste { display: flex; gap: 6px; padding: 6px; border-top: 1px solid var(--border-color); background: var(--bg-primary); }
+.agent-term-paste textarea { flex: 1; font: 13px var(--font-mono, monospace); resize: vertical; }
+
