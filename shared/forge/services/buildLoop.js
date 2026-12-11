@@ -17,6 +17,16 @@ async function modelCompletion(params) {
   return streamChatCompletion(params);
 }
 
+// The model's context window in tokens, from the provider's (cached) model list;
+// null when the provider does not say.
+async function modelContextTokens(providerId, modelId) {
+  try {
+    const { fetchProviderModels } = await import('../../services/model-providers.js');
+    const models = await fetchProviderModels(providerId);
+    return Number(models.find(model => model.modelId === modelId)?.contextLength) || null;
+  } catch { return null; }
+}
+
 export const WEB_SYSTEM_PROMPT = `You are an expert game engineer building a COMPLETE, PLAYABLE game as a multi-file web project inside a sandbox directory. You author the project entirely through tool calls.
 
 RULES
@@ -30,7 +40,7 @@ RULES
 
 EFFICIENCY (important)
 - Use only tools offered in the request. A fresh build is empty: write the planned files directly instead of listing or reading them first.
-- Write each file ONCE. The full text of files you already wrote is NOT echoed back to you in the conversation. Use read_file only when you genuinely need to inspect a file; it is not a required finishing step.
+- Write each file ONCE. The full text of files you already wrote is NOT echoed back to you in the conversation. Use read_file only when you genuinely need to inspect a file; it is not a required finishing step. A file you have read stays in view, with your later edits applied, so never read the same file twice.
 - For a change to an existing file, use edit_file (a targeted replacement), NOT write_file. The host rejects write_file when the path already exists.
 - Never write the same file twice with identical content — that makes no progress and wastes the build.
 - Tool acknowledgements and compact history summaries are status text, never source code. Never copy them into a file's content.
@@ -138,6 +148,10 @@ export async function runBuild({
   //   calls execute; throwing stops the build there, so a substitute model
   //   that answered in place of the requested one never writes a file.
   resume = null, onCheckpoint = null, verifyResponse = null,
+  // The model's context window in tokens. It sizes how much of what the model
+  // read stays in view (see compactToolHistory). Looked up from the provider's
+  // model list when not given; `null` means unknown.
+  contextTokens,
   telemetryMeta = null,
 }) {
   budgets = normalizeBudgets({ ...budgets, maxTurns });
@@ -182,6 +196,11 @@ export async function runBuild({
   const inferFreshCompletion = !initialCompletion.complete;
   onBudget?.(budget.snapshot());
 
+  if (contextTokens === undefined) {
+    contextTokens = completion === modelCompletion ? await modelContextTokens(providerId, modelId) : null;
+  }
+  const keepReadChars = readBudgetChars(contextTokens);
+
   // ── Progress / stuck tracking (see createProgressTracker) ──
   const tracker = createProgressTracker({ nudgeAfter, stopAfter });
   let stopReason = null, lastAction = null;
@@ -191,7 +210,7 @@ export async function runBuild({
     if (abortSignal?.aborted) throw new Error('Run cancelled');
     if (onCheckpoint && turn > startTurn) {
       try {
-        await onCheckpoint({ turn, messages: compactToolHistory(messages), at: new Date().toISOString() });
+        await onCheckpoint({ turn, messages: compactToolHistory(messages, { keepReadChars }), at: new Date().toISOString() });
       } catch (error) { console.warn('[buildLoop] checkpoint failed', error); }
     }
     await pauseGate({ phase: 'before-turn', turn: turn + 1 });
@@ -199,7 +218,7 @@ export async function runBuild({
     // Snapshot the exact request going on the wire and surface it as a *pending*
     // step BEFORE the model call. If chatCompletion throws (e.g. a local model's
     // context-overflow 400), the failing request stays visible in the trace/inspector.
-    const wireMessages = compactToolHistory(messages);
+    const wireMessages = compactToolHistory(messages, { keepReadChars });
     const request = {
       providerId, modelId, model: modelId,
       tools: tools.map(t => t.function?.name),
@@ -447,12 +466,19 @@ export async function runBuild({
  * into their next write, corrupting the project. Summarising the complete old
  * assistant+tool exchange preserves valid chat structure and never presents a
  * placeholder as file content.
+ *
+ * What the model READ is different from what it wrote: it cannot recall a file
+ * it only read, so dropping that text made local models read the same file
+ * every turn until the stuck check stopped the run (Qwen4 35B, Lantern Burrow
+ * spec additions, 2026-12-10). The newest read of each path therefore stays in
+ * view, with the conversation's later edits applied, within `keepReadChars`.
  */
-export function compactToolHistory(messages = []) {
+export function compactToolHistory(messages = [], { keepReadChars = KEEP_READ_CHARS } = {}) {
   const toolTurns = messages
     .map((message, index) => message?.role === 'assistant' && message.tool_calls?.length ? index : -1)
     .filter(index => index >= 0);
   const newestToolTurn = toolTurns.at(-1);
+  const reads = readsInView(messages, keepReadChars, newestToolTurn);
   const out = [];
   let openToolIds = new Set();
   let lastSummaryIndex = -1;
@@ -466,21 +492,35 @@ export function compactToolHistory(messages = []) {
         resultById.set(messages[cursor].tool_call_id, String(messages[cursor].content || ''));
         cursor++;
       }
+      const blocks = [];
       const lines = message.tool_calls.map(call => {
-        const parsed = parseArgs(call.function?.arguments).value;
         const name = call.function?.name || 'unknown_tool';
-        const target = parsed.path ? ` ${parsed.path}` : '';
+        const parsed = normalizeToolArgs(name, parseArgs(call.function?.arguments).value);
+        const target = parsed.path ? ` ${normalPath(parsed.path)}` : '';
         const result = resultById.get(call.id) || '';
-        const outcome = /error|failed|validation failed|execution error/i.test(result) ? 'failed' : 'completed';
-        return `- ${name}${target}: ${outcome}`;
+        if (toolResultFailed(result)) {
+          // The reason is short and is what the model needs to correct the call.
+          return `- ${name}${target}: failed — ${result.replace(/\s+/g, ' ').slice(0, 200)}`;
+        }
+        const read = reads.get(call.id);
+        if (!read) return `- ${name}${target}: completed`;
+        const path = read.path;
+        if (read.state === 'kept') {
+          blocks.push(`<file path="${path}">\n${read.text}\n</file>`);
+          return `- read_file ${path}: completed — its current text is below${read.edited ? ' (your later edits applied)' : ''}; do not read it again`;
+        }
+        return `- read_file ${path}: completed (${READ_STATE_NOTE[read.state]})`;
       });
       // Keep the model's own words from that turn ("Now the audio system…"):
       // without them a small model loses its place in a long plan and starts
       // again from the top.
       const note = String(message.content || '').trim().replace(/\s+/g, ' ').slice(0, 300);
+      const header = blocks.length
+        ? 'Earlier tool turn completed. Files you wrote are on disk and are not repeated here; files you read are shown with their current text.'
+        : 'Earlier tool turn completed; file contents are on disk and are not repeated here.';
       out.push({
         role: 'assistant',
-        content: `Earlier tool turn completed; file contents are on disk and are not repeated here.${note ? `\nYou wrote then: "${note}"` : ''}\n${lines.join('\n')}`,
+        content: `${header}${note ? `\nYou wrote then: "${note}"` : ''}\n${lines.join('\n')}${blocks.length ? `\n\n${blocks.join('\n\n')}` : ''}`,
       });
       lastSummaryIndex = out.length - 1;
       openToolIds = new Set();
@@ -508,6 +548,94 @@ export function compactToolHistory(messages = []) {
     if (ledger) out[lastSummaryIndex].content += `\n\n${ledger}`;
   }
   return out;
+}
+
+// Read text kept in compacted history, newest reads first, when the model's
+// context window is unknown (~35k tokens of code).
+const KEEP_READ_CHARS = 120_000;
+
+/**
+ * Characters of read file text to keep in view: about 40% of the context
+ * window at ~3 characters per token of code, leaving the rest for the brief,
+ * the system prompt, the newest turn and the reply. A fixed 80k was too small
+ * for a ~100k-character project on a 131k-token model: the oldest reads fell
+ * out and the model read them again.
+ */
+export function readBudgetChars(contextTokens) {
+  const tokens = Number(contextTokens);
+  if (!Number.isFinite(tokens) || tokens <= 0) return KEEP_READ_CHARS;
+  return Math.max(16_000, Math.round(tokens * 0.4 * 3));
+}
+
+// runTool's own failures, and nothing else, start with one of these. Matching
+// "error" anywhere called a read failed whenever the FILE mentioned an error,
+// and the model then read that file again.
+const TOOL_FAILURE = /^(?:Execution error:|Validation failed:|Unknown tool:|Capability denied:|Out of scope:|Budget stopped)/;
+
+/** True when a tool message's content is a tool failure, not a result. */
+export function toolResultFailed(content) {
+  return TOOL_FAILURE.test(String(content ?? '').trimStart());
+}
+
+const READ_STATE_NOTE = {
+  superseded: 'a later read of this file is in view',
+  rewritten: 'the file was rewritten afterwards; read it again if you need its exact text',
+  changed: 'the file changed afterwards; read it again if you need its exact text',
+  dropped: 'its text was left out to fit the context; read it again only if you need its exact text',
+};
+
+const normalPath = path => String(path || '').replace(/^\.\//, '');
+
+/**
+ * The files the model has read, as they stand now. For each path only the
+ * newest successful read_file counts; later successful edit_file calls are
+ * replayed onto its text (an edit succeeds only when old_string is unique in
+ * the real file, so the replay is exact). Reads in `newestToolTurn` are sent
+ * verbatim by the caller but still use the budget, newest first.
+ * @returns {Map<string, { path, text, edited, state: 'kept'|'superseded'|'rewritten'|'changed'|'dropped' }>} by tool-call id
+ */
+export function readsInView(messages = [], keepChars = KEEP_READ_CHARS, newestToolTurn = -1) {
+  const byId = new Map();
+  const latest = new Map(); // path -> newest read entry
+  let order = 0;
+  for (let index = 0; index < messages.length; index++) {
+    const message = messages[index];
+    if (message?.role !== 'assistant' || !message.tool_calls?.length) continue;
+    const resultById = new Map();
+    for (let cursor = index + 1; messages[cursor]?.role === 'tool'; cursor++) {
+      resultById.set(messages[cursor].tool_call_id, String(messages[cursor].content ?? ''));
+    }
+    for (const call of message.tool_calls) {
+      const result = resultById.get(call.id);
+      if (result === undefined || toolResultFailed(result)) continue;
+      const name = call.function?.name;
+      const args = normalizeToolArgs(name, parseArgs(call.function?.arguments).value);
+      const path = normalPath(args.path);
+      if (!path) continue;
+      const entry = latest.get(path);
+      if (name === 'read_file') {
+        if (entry) entry.state = 'superseded';
+        const next = { path, text: result, edited: false, state: 'kept', order: order++, verbatim: index === newestToolTurn };
+        latest.set(path, next);
+        byId.set(call.id, next);
+      } else if (entry?.state === 'kept' && name === 'write_file') {
+        entry.state = 'rewritten';
+      } else if (entry?.state === 'kept' && name === 'edit_file') {
+        const from = String(args.old_string ?? '');
+        if (from && entry.text.split(from).length === 2) {
+          entry.text = entry.text.replace(from, () => String(args.new_string ?? ''));
+          entry.edited = true;
+        } else entry.state = 'changed';
+      }
+    }
+  }
+  let used = 0;
+  for (const entry of [...latest.values()].sort((a, b) => b.order - a.order)) {
+    if (entry.state !== 'kept') continue;
+    if (used + entry.text.length > keepChars && !entry.verbatim) entry.state = 'dropped';
+    else used += entry.text.length;
+  }
+  return byId;
 }
 
 const TOP_LEVEL_NAME = /^(?:var|let|const|function\*?|async\s+function|class)\s+([A-Za-z_$][\w$]*)/gm;
@@ -634,7 +762,7 @@ export function projectLedger(messages = []) {
       if (call.function?.name === 'write_file' && typeof args.content === 'string') {
         files.set(path, args.content);
       } else if (call.function?.name === 'edit_file' && files.has(path) && typeof args.old_string === 'string') {
-        files.set(path, files.get(path).replace(args.old_string, String(args.new_string ?? '')));
+        files.set(path, files.get(path).replace(args.old_string, () => String(args.new_string ?? '')));
       }
     }
   }
@@ -758,16 +886,23 @@ export function createProgressTracker({ nudgeAfter = 2, stopAfter = 4, churnAfte
         const res = toolResults[i];
         const args = tc.arguments || {};
         if (tc.name === 'report_done') { progressed = true; continue; }
+        // A file the model has changed is worth reading again (and its folder
+        // worth listing again); before that change, a repeat read is spinning.
+        const changed = () => {
+          seenInspect.delete(`read_file:${args.path || ''}`);
+          const dir = String(args.path || '').includes('/') ? String(args.path).slice(0, String(args.path).lastIndexOf('/')) : '.';
+          seenInspect.delete(`list_files:${dir}`);
+        };
         if (tc.name === 'write_file') {
           const h = strHash(args.content || '');
           if (!res?.error) pathWrites.set(args.path, (pathWrites.get(args.path) || 0) + 1);
-          if (!res?.error && fileHashes.get(args.path) !== h) { fileHashes.set(args.path, h); progressed = true; }
+          if (!res?.error && fileHashes.get(args.path) !== h) { fileHashes.set(args.path, h); progressed = true; changed(); }
           else redundant++;
         } else if (tc.name === 'edit_file') {
-          if (!res?.error) { fileHashes.delete(args.path); progressed = true; }
+          if (!res?.error) { fileHashes.delete(args.path); progressed = true; changed(); }
         } else if (tc.name === 'read_file' || tc.name === 'list_files') {
           const sig = `${tc.name}:${args.path || ''}`;
-          if (!seenInspect.has(sig)) { seenInspect.add(sig); newInspection = true; }
+          if (!res?.error && !seenInspect.has(sig)) { seenInspect.add(sig); newInspection = true; }
         }
       }
       // Backstop for the "keeps rewriting one file with slightly different content,

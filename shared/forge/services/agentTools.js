@@ -153,7 +153,8 @@ export const TOOLS = [
       const count = content.split(args.old_string).length - 1;
       if (count === 0) throw new Error(`old_string not found in ${args.path}`);
       if (count > 1) throw new Error(`old_string matches ${count} locations in ${args.path} — must be unique`);
-      const nextContent = content.replace(args.old_string, args.new_string);
+      // A function replacer inserts new_string literally ("$&", "$$" are code, not patterns).
+      const nextContent = content.replace(args.old_string, () => args.new_string);
       await guardWrite(ctx, dir, args.path, nextContent);
       const budget = ctx.budget?.beforeFileWrite(args.path, utf8Bytes(nextContent));
       if (budget && !budget.ok) throw new Error(`Budget stopped edit: ${budget.reason}`);

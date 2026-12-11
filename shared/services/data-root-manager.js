@@ -10,6 +10,7 @@ import {
   saveHandle,
   loadHandleOrigin,
   getCurrentOrigin,
+  queryPermissionWithin,
 } from './storage.js';
 import { serverRoot, serverRootStatus } from './server-data-root.js';
 import { browserRoot } from './browser-data-root.js';
@@ -143,7 +144,7 @@ export async function getRoot() {
   const handle = await loadHandle();
   if (!handle) return browserFallback();
   try {
-    const perm = await handle.queryPermission({ mode: 'readwrite' });
+    const perm = await queryPermissionWithin(handle);
     if (perm !== 'granted') return null;
     return handle;
   } catch {
@@ -207,7 +208,7 @@ export async function getRootStatus() {
     );
   }
   try {
-    const perm = await handle.queryPermission({ mode: 'readwrite' });
+    const perm = await queryPermissionWithin(handle);
     if (perm === 'granted') {
       return { status: 'ready', handle, name: handle.name, savedOrigin, currentOrigin, originMismatch };
     }
@@ -260,7 +261,8 @@ export async function connectRoot() {
     return browser;
   }
   try {
-    let perm = await handle.queryPermission({ mode: 'readwrite' });
+    // From a click: wait briefly, so the click still counts when we have to ask.
+    let perm = await queryPermissionWithin(handle, { ms: 1000 });
     if (perm === 'prompt') {
       perm = await handle.requestPermission({ mode: 'readwrite' });
     }

@@ -35,18 +35,25 @@ const itemArt = (item) => api.objectUrl(item.kind === 'svg' ? item.code_key : it
 
 // ── Folder + candidates ────────────────────────────────────────────────────
 
-function FolderBar({ folder, onConnect, onPick, onScan, scanning, progress, count }) {
+// The Scan button is always there: it scans when the folder is usable, and
+// otherwise asks for the folder from the click first (a remembered folder
+// whose permission check never answers lands here as "checking").
+function FolderBar({ folder, onScan, onPick, scanning, progress, count }) {
+  if (folder.status === 'unsupported') {
+    return html`<div class="adm-folder"><i class="fa-solid fa-folder-open"></i>
+      <span>This browser cannot open local folders. Use Chrome or Edge.</span></div>`;
+  }
+  const label = scanning ? `Scanning… ${progress}` : count ? `Rescan (${count} found)` : 'Scan for generations';
   return html`
     <div class="adm-folder">
       <i class="fa-solid fa-folder-open"></i>
-      ${folder.status === 'ready' && html`<span>Data folder <strong>${folder.name}</strong></span>
-        <button class="button compact" onClick=${onScan} disabled=${scanning}>
-          ${scanning ? `Scanning… ${progress}` : count ? `Rescan (${count} found)` : 'Scan for generations'}</button>`}
-      ${folder.status === 'needs-permission' && html`<span>Folder <strong>${folder.name}</strong> needs permission again.</span>
-        <button class="button compact primary" onClick=${onConnect}>Allow access</button>`}
-      ${folder.status === 'none' && html`<span>Connect your data folder (the one the benches save into) to browse generations.</span>
-        <button class="button compact primary" onClick=${onPick}>Choose folder</button>`}
-      ${folder.status === 'unsupported' && html`<span>This browser cannot open local folders. Use Chrome or Edge.</span>`}
+      ${folder.status === 'checking' && html`<span>Checking your data folder…</span>`}
+      ${folder.status === 'ready' && html`<span>Data folder <strong>${folder.name}</strong></span>`}
+      ${folder.status === 'needs-permission' && html`<span>Folder <strong>${folder.name}</strong> needs permission again. Scan asks for it.</span>`}
+      ${folder.status === 'none' && html`<span>Connect your data folder (the one the benches save into) to browse generations.</span>`}
+      <button class="button compact primary" onClick=${onScan} disabled=${scanning}>
+        <i class="fa-solid fa-magnifying-glass"></i> ${label}</button>
+      ${folder.status !== 'none' && html`<button class="button compact" onClick=${onPick} disabled=${scanning}>Choose another folder</button>`}
     </div>`;
 }
 
@@ -500,6 +507,33 @@ function App() {
     }
   };
 
+  // Use the handle we were just given, not a fresh status check: the check is
+  // what can hang, and the click has already granted access.
+  const useHandle = (handle) => {
+    const ready = handleReader(handle);
+    setFolder({ status: 'ready', handle, name: handle.name });
+    setReader(() => ready);
+    return scan(ready);
+  };
+
+  const pickAndScan = async () => {
+    let handle;
+    try { handle = await setRoot(); } catch (e) {
+      if (e?.name !== 'AbortError') showToast(`Could not open the folder: ${e.message}`, 'error');
+      return;
+    }
+    return useHandle(handle);
+  };
+
+  const scanNow = async () => {
+    if (folder.status === 'ready' && reader) return scan();
+    if (folder.status === 'none') return pickAndScan();
+    // 'checking' or 'needs-permission': ask for the remembered folder from this click.
+    const handle = await connectRoot();
+    if (handle) return useHandle(handle);
+    showToast('No access to the data folder. Use "Choose another folder" to pick it again.', 'error');
+  };
+
   const filtered = useMemo(() => filterCandidates(candidates, { ...filters, minScore: Number(filters.minScore) }, items), [candidates, filters, items]);
 
   if (fatal) {
@@ -522,9 +556,7 @@ function App() {
       </div>
       ${tab === 'publish' && html`
         <${FolderBar} folder=${folder} scanning=${scanning} progress=${progress} count=${candidates.length}
-          onScan=${() => scan()}
-          onConnect=${async () => { if (await connectRoot()) { const ready = await refreshFolder(); if (ready) scan(ready); } }}
-          onPick=${async () => { try { await setRoot(); const ready = await refreshFolder(); if (ready) scan(ready); } catch { /* picker cancelled */ } }} />
+          onScan=${scanNow} onPick=${pickAndScan} />
         <div class="adm-split">
           <${CandidateList} list=${filtered} total=${candidates.length} selected=${selected} onSelect=${setSelected} filters=${filters} setFilters=${setFilters} />
           ${selected && reader

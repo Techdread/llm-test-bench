@@ -81,6 +81,28 @@ export async function clearHandle() {
 }
 
 /**
+ * handle.queryPermission(), but never waits forever. Chrome can leave the
+ * promise for a remembered folder unsettled (seen 2026-12-11 on the public
+ * admin: every page that awaited it stayed blank). A check that has not
+ * answered within `ms` reads as 'prompt', which callers already treat as
+ * "ask again from a click", and requestPermission() from a click works.
+ * @param {FileSystemHandle} handle
+ * @param {{mode?: 'read'|'readwrite', ms?: number}} [options]
+ * @returns {Promise<'granted'|'denied'|'prompt'>}
+ */
+export function queryPermissionWithin(handle, { mode = 'readwrite', ms = 2000 } = {}) {
+  let timer;
+  const late = new Promise(resolve => {
+    timer = setTimeout(() => {
+      console.warn(`[storage] queryPermission on "${handle?.name}" did not answer in ${ms} ms; treating it as "prompt".`);
+      resolve('prompt');
+    }, ms);
+  });
+  return Promise.race([Promise.resolve().then(() => handle.queryPermission({ mode })), late])
+    .finally(() => clearTimeout(timer));
+}
+
+/**
  * Load a per-app directory handle scoped to a subfolder of the shared root.
  * Returns root/{appId}/ (auto-created), or null if no root is set / permission denied.
  * @param {string} appId — App identifier used as the subfolder name (e.g. 'code-arena')
@@ -90,7 +112,7 @@ export async function loadAppHandle(appId) {
   const rootHandle = await loadHandle();
   if (!rootHandle) return null;
   try {
-    const perm = await rootHandle.queryPermission({ mode: 'readwrite' });
+    const perm = await queryPermissionWithin(rootHandle);
     if (perm !== 'granted') return null;
     return await rootHandle.getDirectoryHandle(appId, { create: true });
   } catch {

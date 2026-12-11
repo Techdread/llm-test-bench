@@ -8,6 +8,7 @@
 .adm-tab { padding: 10px 16px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: inherit; font-weight: 650; cursor: pointer; }
 .adm-tab.is-active { color: var(--text); border-bottom-color: var(--blue); }
 .adm-folder { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,.03); }
+.adm-folder .button i { margin-right: 6px; }
 .adm-split { display: grid; grid-template-columns: minmax(300px, 420px) 1fr; gap: 18px; align-items: start; }
 .adm-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .adm-filters select, .adm-filters input[type=search], .adm-field input, .adm-item-edit input {
