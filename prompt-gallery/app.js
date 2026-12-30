@@ -185,6 +185,7 @@ function App() {
   // The generation whose page is being downloaded as a named .html file.
   const [downloadGeneration, setDownloadGeneration] = useState(null);
   const [showBatchDialog, setShowBatchDialog] = useState(false);
+  const [batchScanning, setBatchScanning] = useState(false);
   const batchIdRef = useRef('');
   // One controller per batch: Stop aborts every in-flight call (all lanes), so
   // a CLI-agent run with no time limit cannot hold the batch open.
@@ -540,6 +541,7 @@ function App() {
 
   // The gallery scan leaves pages on disk; this is how the views fetch one.
   const loadHtml = useCallback((id) => (rootHandle ? meta.loadResponse(rootHandle, id) : Promise.resolve('')), [rootHandle]);
+  const loadThinking = useCallback((id) => (rootHandle ? meta.loadThinking(rootHandle, id) : Promise.resolve('')), [rootHandle]);
   const loadThumbnail = useCallback((id) => (rootHandle ? meta.loadThumbnail(rootHandle, id) : Promise.resolve(null)), [rootHandle]);
 
   const refreshGenerations = useCallback(async () => {
@@ -1317,9 +1319,14 @@ function App() {
         return;
       }
     } catch (e) { /* fall through — save will surface any real problem */ }
-    await refreshGenerations();
+    // Open straight away. Rescanning saved generations takes seconds over the
+    // server data root (thousands of files), and awaiting it first made the
+    // button look dead. The rescan only feeds "Skip existing", so the dialog
+    // holds Go back while it runs, and only when that option is on.
     batchIdRef.current = `batch-${Date.now().toString(36)}`;
     setShowBatchDialog(true);
+    setBatchScanning(true);
+    refreshGenerations().finally(() => setBatchScanning(false));
   }, [rootHandle, handlePickDirectory, refreshGenerations, addToast]);
 
   const handleCloseBatch = useCallback(() => {
@@ -1438,6 +1445,7 @@ function App() {
             <${MetadataPanel}
               generation=${selectedGeneration}
               response=${selectedGeneration?.response}
+              loadThinking=${loadThinking}
               onUpdateMetadata=${handleUpdateMetadata}
               onSavePromptToLibrary=${(title, promptText) => handleOpenPromptForm({ title, prompt: promptText })}
               onRefine=${handleRefineGeneration}
@@ -1481,6 +1489,7 @@ function App() {
         return html`<${RunsView}
           generations=${generations}
           loadHtml=${loadHtml}
+          loadThinking=${loadThinking}
           hasDirectory=${!!rootHandle}
           onPickDirectory=${handlePickDirectory}
           onOpen=${(id) => window.open('#/' + viewRoute(id), '_blank', 'noopener')}
@@ -1673,6 +1682,7 @@ function App() {
         hasDirectory=${!!rootHandle}
         onPickDirectory=${handlePickDirectory}
         deps=${batchDeps}
+        scanning=${batchScanning}
         runId=${batchIdRef.current}
         theme=${theme}
         onOpenGallery=${() => navigate('gallery')}

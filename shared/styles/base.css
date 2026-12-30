@@ -1197,6 +1197,11 @@ body::before {
   display: contents;
 }
 
+.model-selector-inline-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+
 .executor-effort {
   display: flex;
   align-items: center;
@@ -1721,6 +1726,34 @@ select optgroup {
   display: block;
   background: white;
   transform-origin: top left;
+}
+.image-viewer-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 8px;
+  align-items: start;
+}
+.image-viewer-pair figure {
+  margin: 0;
+  min-width: 0;
+  overflow: auto;
+}
+.image-viewer-pair figcaption {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.image-viewer-body .image-viewer-pair img {
+  height: auto;
+  max-width: none;
+  background: transparent;
+}
+.image-viewer-actions .btn-icon.active {
+  color: var(--accent);
 }
 .image-viewer-body .placeholder {
   padding: 32px;
@@ -2786,3 +2819,7 @@ body[data-wallpaper="grid"]::before {
      cannot be scrolled to; "safe" falls back to start-aligned. */
   .toolbar-center { justify-content: safe center; overflow-x: auto; max-width: 100%; }
 }
+
+/* Shared CopyTextButton (shared/components/CopyTextButton.js) */
+.copy-text-btn.is-copied i { color: var(--success, #22c55e); }
+.copy-text-btn.is-failed i { color: var(--danger, #ef4444); }

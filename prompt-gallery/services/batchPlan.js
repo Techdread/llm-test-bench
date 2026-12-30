@@ -6,6 +6,8 @@
 // lanes of one launch together. The dialog shows every lane in one flat list,
 // model by model, so a lane's events are shifted by its offset in that list.
 
+import { paramsSignature } from '../../shared/services/gen-params.js';
+
 /** A model's identity for de-duplication: provider plus model id. */
 export function batchModelKey(model) {
   return `${model?.providerId || ''}\u0000${model?.modelId || ''}`;
@@ -29,28 +31,48 @@ export function addBatchModel(list, model) {
 /**
  * Lay out a launch: one lane per model, and the flat run list the dialog shows.
  * A single model keeps the plain run id, exactly as a one-model batch always has.
+ * When `paramCombos` has several entries (a parameter sweep), each prompt is
+ * expanded across every combination in the lane.
  *
- * @param {{ prompts: object[], models: object[], runId: string }} cfg
+ * @param {{ prompts: object[], models: object[], runId: string, paramCombos?: object[] }} cfg
  */
-export function planBatchLanes({ prompts, models, runId }) {
+export function planBatchLanes({ prompts, models, runId, paramCombos = null }) {
+  const combos = Array.isArray(paramCombos) && paramCombos.length ? paramCombos : [{}];
+  const isSweep = combos.length > 1;
+  const expandedPrompts = [];
+  for (const p of prompts) {
+    for (let ci = 0; ci < combos.length; ci++) {
+      const params = combos[ci] || {};
+      const hasParams = Object.keys(params).length > 0;
+      const sig = hasParams ? paramsSignature(params) : '';
+      expandedPrompts.push({
+        ...p,
+        ...(hasParams ? { params, paramsLabel: sig } : {}),
+        ...(isSweep ? {
+          jobKey: `${p.id}#${ci}:${sig || 'defaults'}`,
+          title: `${p.title} · ${sig || 'server defaults'}`,
+        } : {}),
+      });
+    }
+  }
   const multi = models.length > 1;
   const lanes = models.map((model, i) => ({
     index: i,
-    offset: i * prompts.length,
-    prompts,
+    offset: i * expandedPrompts.length,
+    prompts: expandedPrompts,
     model: {
       ...model,
       batchRunId: multi ? `${runId}-m${i + 1}` : runId,
       batchGroupId: multi ? runId : '',
     },
   }));
-  const runList = lanes.flatMap(lane => prompts.map(p => ({
+  const runList = lanes.flatMap(lane => expandedPrompts.map(p => ({
     ...p,
-    runKey: `${lane.index}:${p.id}`,
+    runKey: `${lane.index}:${p.jobKey || p.id}`,
     laneIndex: lane.index,
     modelLabel: lane.model.label || lane.model.modelId,
   })));
-  return { lanes, runList, multi };
+  return { lanes, runList, multi, isSweep };
 }
 
 /** Add up the per-lane summaries from runBatch into one. */

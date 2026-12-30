@@ -1,15 +1,20 @@
 import { html } from 'htm/preact';
 import {
-  GRAPHICS_OPTIONS, UI_OPTIONS, normalizeBuildOptions, uiIncompatibility, cRuntimeFor,
+  GRAPHICS_OPTIONS, UI_OPTIONS, uiIncompatibility, cRuntimeFor,
 } from '../../shared/forge/services/cgame/emgame/options.js';
+import { controlsAvailable, normalizeGameOptions } from '../services/buildOptions.js';
 
-// The build options row: a level editor for any game, and for a C game the
-// graphics API and UI library it is built with. They change the prompt and
-// are recorded with the run; the brief itself stays as written.
-export function BuildOptions({ value, onChange, targetStack = 'web', disabled = false, inherited = false }) {
-  const options = normalizeBuildOptions(value);
-  const isC = String(targetStack || 'web').toLowerCase() === 'c';
-  const set = patch => onChange(normalizeBuildOptions({ ...options, ...patch }));
+// The build options row: a level editor and sound for any game, gamepad and
+// Quest 3 controls for a web game, and for a C game the graphics API and UI
+// library it is built with. They change the prompt and are recorded with the
+// run; the brief itself stays as written. `kept` is what the source run of a
+// revision already had: those controls cannot be unticked.
+export function BuildOptions({ value, onChange, game, kept = null, disabled = false, inherited = false }) {
+  const options = normalizeGameOptions(value);
+  const targetStack = game?.targetStack || 'web';
+  const isC = String(targetStack).toLowerCase() === 'c';
+  const available = controlsAvailable(game);
+  const set = patch => onChange(normalizeGameOptions({ ...options, ...patch }));
   const locked = disabled || inherited;
   const runtime = isC ? cRuntimeFor(options) : null;
 
@@ -27,6 +32,23 @@ export function BuildOptions({ value, onChange, targetStack = 'web', disabled = 
           onChange=${e => set({ sound: e.target.checked })} />
         <i class="fas fa-music"></i> Music & sound
       </label>
+      ${available.gamepad && html`
+        <label class="gf-toggle" title=${kept?.gamepad
+          ? 'Kept from the source run, which was built with it.'
+          : 'Add a gamepad requirement: the whole game, menus included, plays on a standard pad, with analogue sticks, rumble and on-screen button hints. Keyboard and mouse still work. The brief text is unchanged; the run records the option.'}>
+          <input type="checkbox" checked=${options.gamepad} disabled=${disabled || !!kept?.gamepad}
+            onChange=${e => set({ gamepad: e.target.checked })} />
+          <i class="fas fa-gamepad"></i> Gamepad
+        </label>
+        <label class="gf-toggle" title=${!available.quest
+          ? 'This brief is already a VR game, with its own headset and controller rules.'
+          : kept?.quest
+            ? 'Kept from the source run, which was built with it.'
+            : 'Add a Quest 3 requirement: an Enter VR button and Touch controller controls. First-person and cockpit games put you inside the world; others play on a big virtual screen. It still plays as a normal game on a PC. A bigger job for the model. The brief text is unchanged; the run records the option.'}>
+          <input type="checkbox" checked=${options.quest && available.quest} disabled=${disabled || !available.quest || !!kept?.quest}
+            onChange=${e => set({ quest: e.target.checked })} />
+          <i class="fas fa-vr-cardboard"></i> Quest 3
+        </label>`}
       ${isC && html`
         <div class="gf-option-group" role="radiogroup" aria-label="Graphics API">
           <span class="gf-option-label"><i class="fas fa-display"></i> Graphics</span>

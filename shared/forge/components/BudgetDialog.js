@@ -17,6 +17,7 @@ export const BUDGET_FIELDS = [
   ['maxFileBytes', 'Single-file bytes', 256],
   ['maxImages', 'Generated images', 1],
   ['maxImagePixels', 'Total image pixels', 1024],
+  ['maxVisualInspections', 'Visual inspections', 1],
   ['maxTokens', 'Total input + output tokens', 100],
   ['maxNativeSeconds', 'Native validation seconds', 1],
   ['maxCostUsd', 'Maximum cost (USD)', 0.01],

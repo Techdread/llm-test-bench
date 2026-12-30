@@ -1,7 +1,7 @@
 import { html } from 'htm/preact';
 import { useState, useEffect, useMemo } from 'preact/hooks';
 import {
-  listGames, listRuns, getProjectHandle, readValidation, updateMeta,
+  listGames, listRuns, getProjectHandle, readValidation, updateMeta, writeRunArtifact,
 } from '../services/runStore.js';
 import { GamePreview } from './GamePreview.js';
 import { AGENTS } from '../services/agentBackend.js';
@@ -13,6 +13,9 @@ import { IterationDialog } from './IterationDialog.js';
 import { PortDialog } from './PortDialog.js';
 import { DesktopExportDialog } from './DesktopExportDialog.js';
 import { SoundPanel } from './SoundPanel.js';
+import { QuestEvidence } from './QuestEvidence.js';
+import { questCheckMode, runQuestCheck } from '../services/questCheck.js';
+import { readProjectManifest } from '../services/previewAdapters.js';
 import { HtmlDownloadDialog, describeZip, downloadRunsZip } from './HtmlDownloadDialog.js';
 import { PromoteToStudioButton } from '../../shared/game-refinement/components/PromoteToStudioButton.js';
 import { canPromoteRun } from '../../shared/game-refinement/contracts/promotion.js';
@@ -63,6 +66,8 @@ export function RunsView({ domainAdapter, onIterate, suggestionOptions, focusGam
   const [htmlRun, setHtmlRun] = useState(null);
   const [desktopRun, setDesktopRun] = useState(null);
   const [soundRun, setSoundRun] = useState(null);
+  // The last on-demand Quest 3 check: { runId, busy, quest?, error? }.
+  const [questRun, setQuestRun] = useState(null);
   const [zipState, setZipState] = useState(null); // { busy, text }
   const [gameSort, setGameSort] = usePref(PREF_KEYS.gameSort, 'latest');
   const [runSort, setRunSort] = usePref(PREF_KEYS.runSort, 'newest');
@@ -152,7 +157,31 @@ export function RunsView({ domainAdapter, onIterate, suggestionOptions, focusGam
     const sources = kind === 'merge' ? selected.slice(0, 2) : selected.slice(0, 1);
     if (!sources.length || (kind === 'merge' && sources.length !== 2)) return;
     const validation = ['repair', 'improve', 'sound'].includes(kind) ? await readValidation(sources[0].runDir) : null;
-    setIteration({ kind, sources, validation });
+    // Problems a Quest 3 check just found go along with a fix, and the fixed
+    // copy is then asked for (and checked for) Quest 3 play.
+    const found = ['repair', 'improve'].includes(kind) && questRun?.runId === sources[0].runId ? questRun.quest?.issues || [] : [];
+    if (!found.length) { setIteration({ kind, sources, validation }); return; }
+    const earlier = (validation?.issues || []).filter(item => !/^(xr|quest)_/.test(item.code || ''));
+    setIteration({
+      kind, sources, controls: { quest: true },
+      validation: { ...validation, issues: [...earlier, ...found] },
+    });
+  };
+
+  // Play a saved run on the simulated Quest 3. The run's own files and
+  // validation are left alone; each check is saved beside them under its time.
+  const checkQuest = async run => {
+    setQuestRun({ runId: run.runId, busy: true });
+    try {
+      const { manifest } = await readProjectManifest(run.projectHandle, { stack: 'web' });
+      const quest = await runQuestCheck(run.projectHandle, { mode: questCheckMode(run.meta) || 'option', manifest });
+      if (run.runDir) {
+        await writeRunArtifact(run.runDir, `quest-check-${quest.checkedAt.replace(/[:.]/g, '-')}.json`, JSON.stringify(quest, null, 2));
+      }
+      setQuestRun(current => (current?.runId === run.runId ? { runId: run.runId, quest } : current));
+    } catch (error) {
+      setQuestRun(current => (current?.runId === run.runId ? { runId: run.runId, error: error.message } : current));
+    }
   };
 
   const prepareIteration = instruction => {
@@ -163,6 +192,7 @@ export function RunsView({ domainAdapter, onIterate, suggestionOptions, focusGam
         gameSlug: game, runId: source.runId, meta: source.meta,
       })),
       validation: iteration.validation,
+      ...(iteration.controls ? { controls: iteration.controls } : {}),
       requestedChange: instruction,
       forceBackend: iteration.kind === 'agent' ? 'agent' : null,
     };
@@ -296,6 +326,10 @@ export function RunsView({ domainAdapter, onIterate, suggestionOptions, focusGam
         <button class="gf-btn" disabled=${!one} onClick=${() => openIteration('sound')}
           title="A new run with music and sound effects added or improved; the gameplay is left alone"><i class="fas fa-music"></i> Sound pass</button>
         <button class="gf-btn" disabled=${!two} onClick=${() => openIteration('merge')}><i class="fas fa-code-merge"></i> Merge ideas</button>
+        ${one && String(selected[0].meta?.targetStack || 'web').toLowerCase() === 'web' && html`
+          <button class="gf-btn" disabled=${!!questRun?.busy} onClick=${() => checkQuest(selected[0])}
+            title="Play this run on a simulated Quest 3: does it enter VR, draw a picture for each eye and leave again? Takes a few seconds; the run is not changed.">
+            <i class=${`fas ${questRun?.busy ? 'fa-spinner fa-spin' : 'fa-vr-cardboard'}`}></i> Quest 3 check</button>`}
         <span class="gf-run-action-spacer"></span>
         <button class="gf-btn" disabled=${!one} onClick=${() => setPortRun(selected[0])}><i class="fas fa-box-open"></i> Bundle / Port</button>
         <${PromoteToStudioButton}
@@ -322,6 +356,11 @@ export function RunsView({ domainAdapter, onIterate, suggestionOptions, focusGam
             sources: [{ gameSlug: game, runId: selected[0].runId, meta: selected[0].meta }], validation: null, forceBackend: null,
           })}><i class="fas fa-terminal"></i> Terminal</button>
       </div>
+      ${one && questRun?.runId === selected[0].runId && (questRun.quest || questRun.error) && html`
+        ${questRun.error
+          ? html`<div class="gf-warn"><i class="fas fa-triangle-exclamation"></i> The Quest 3 check failed to run: ${questRun.error}</div>`
+          : html`<${QuestEvidence} quest=${questRun.quest} showIssues=${true} />`}
+        ${questRun.quest?.issues?.length > 0 && html`<div class="gf-hint">Fix preview or Improve will pass these on to the model.</div>`}`}
       <div class="gf-compare-layout">
         <div class="gf-runlist gf-runlist-narrow">
           ${shownRuns.map(run => {
@@ -340,6 +379,10 @@ export function RunsView({ domainAdapter, onIterate, suggestionOptions, focusGam
                     : run.runId}
                 </div>
                 ${meta.parentRunId && html`<div class="gf-lineage"><i class="fas fa-code-branch"></i> ${meta.iterationKind || 'fork'} from ${meta.parentRunId}</div>`}
+                ${meta.referenceImages?.length > 0 && html`
+                  <div class="gf-run-refs" title=${meta.referenceImages.map(r => r.label || r.originalName || r.filename).join(', ')}>
+                    <i class="fas fa-images"></i> ${meta.referenceImages.length} visual guide${meta.referenceImages.length === 1 ? '' : 's'}
+                  </div>`}
                 ${rubric != null && html`<div class="gf-rubric-average"><i class="fas fa-clipboard-check"></i> ${rubric.toFixed(1)}/5 rubric</div>`}
                 <${Stars} rating=${meta.rating || 0} onRate=${value => rate(run.runId, value)} />
               </div>`;

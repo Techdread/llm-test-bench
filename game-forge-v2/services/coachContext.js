@@ -54,6 +54,8 @@ export async function buildCoachContext({
       issues: validation.issues || [],
       runtime: validation.runtime || null,
       structure: validation.structure || null,
+      // Without its picture, which would fill the context.
+      quest: validation.quest ? { ...validation.quest, eyeCapture: undefined } : null,
       screenshotCaptured: !!validation.screenshotCaptured,
       screenshotArtifact: validation.screenshotCaptured ? 'preview.png in the current run folder' : null,
     } : null,

@@ -18,12 +18,14 @@ import {
 } from './validator.js';
 import { hubServicesFor } from '../adapters/vr.js';
 import { readProjectTree } from './previewer.js';
-import { createXrHarness, sleep } from './xrHarness.js';
+import { runXrDiagnostics } from './xrHarness.js';
 import { readProjectManifest, validateProjectManifest } from './previewAdapters.js';
 import { projectLibraryValidationIssues } from './projectLibraries.js';
 import {
   XR_PROBE_DEFAULTS, evaluateXrReport, summarizeXrReport,
 } from './xrProbe.js';
+
+export { runXrDiagnostics };
 
 const issue = (severity, code, message, detail = {}) => ({ severity, code, message, ...detail });
 
@@ -67,58 +69,6 @@ export function validateXrManifest(manifest, entryHtml = '') {
     issues.push(issue('warning', 'xr_target_fps_odd', `xr.targetFps ${xr.targetFps} is not a Quest 3 refresh rate (72, 80, 90 or 120).`));
   }
   return issues;
-}
-
-/**
- * Run the emulated XR session against a built project.
- *
- * Returns the probe's raw report plus what the app observed driving it. Never
- * throws for a project's own failure: an unusable project produces a report
- * that says so.
- */
-export async function runXrDiagnostics(projectHandle, {
-  config = XR_PROBE_DEFAULTS, manifest = null, onProgress = null, fetchImpl,
-} = {}) {
-  if (typeof document === 'undefined') {
-    return { ran: false, reason: 'The XR lane needs a browser.', report: null, entered: null };
-  }
-  const harness = await createXrHarness(projectHandle, {
-    manifest, config, fetchImpl,
-    onEvent: (event) => { if (event.kind === 'progress') onProgress?.(event); },
-  });
-  if (!harness.ok) return { ran: false, reason: harness.reason, report: null, entered: null };
-  const { state, send, waitFor } = harness;
-  const finish = (ran, reason) => ({ ran, reason, report: state.report, entered: state.entered });
-
-  try {
-    const installed = await waitFor(() => state.installed || state.fatal, 4000);
-    if (state.fatal) return finish(false, state.fatal);
-    if (!installed) {
-      return finish(false, 'The XR probe never reported in; the project may have replaced the document.');
-    }
-
-    // Let the project finish its own start-up before asking for a session.
-    await sleep(600);
-    send('enter', { selector: manifest?.xr?.entryControl || '[data-forge-id="enter-xr"]' });
-    await waitFor(() => state.entered, 2000);
-
-    const reachedTarget = await waitFor(() => state.frames >= config.targetFrames, config.sessionTimeoutMs);
-    if (reachedTarget) {
-      // Input only matters once the loop is running.
-      send('press', { hand: 'right', button: 'trigger', value: 1 });
-      await sleep(200);
-      send('press', { hand: 'right', button: 'trigger', value: 0 });
-      await sleep(300);
-    }
-    send('end');
-    await waitFor(() => state.report, 3000);
-    if (!state.report) { send('report'); await waitFor(() => state.report, 1500); }
-    return finish(true, null);
-  } catch (error) {
-    return finish(false, error.message);
-  } finally {
-    harness.dispose();
-  }
 }
 
 /**

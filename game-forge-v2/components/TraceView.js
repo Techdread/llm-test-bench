@@ -1,16 +1,18 @@
 import { html } from 'htm/preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
+import { VisualEvidenceStrip } from '../../shared/forge/components/VisualEvidenceStrip.js';
 
 const ICON = {
   write_file: 'fa-file-pen', edit_file: 'fa-pen', read_file: 'fa-file-lines',
   list_files: 'fa-folder-tree', report_done: 'fa-flag-checkered', generate_image: 'fa-image',
+  inspect_visual: 'fa-eye',
 };
 
 // One expandable step. Collapsed: turn #, tool summary, per-call OK/FAIL badges.
 // Expanded: the assistant's text, and for every tool call its full Arguments JSON
 // and full Result/Error — so you can see exactly what the model produced and why
 // a call failed.
-function Step({ step, defaultOpen, onExplain }) {
+function Step({ step, defaultOpen, onExplain, runDir }) {
   const [open, setOpen] = useState(defaultOpen);
   const calls = step.toolCalls || [];
   const hostManaged = step.hostManagedWrites === true;
@@ -44,6 +46,7 @@ function Step({ step, defaultOpen, onExplain }) {
       </div>
       ${step.note && html`<div class="gf-step-note"><i class="fas fa-arrows-rotate"></i> ${step.note}</div>`}
       ${step.status && html`<div class="gf-step-status"><i class="fas fa-spinner fa-spin"></i> ${step.status}</div>`}
+      ${step.visualEvidence?.length > 0 && html`<${VisualEvidenceStrip} items=${step.visualEvidence} runDir=${runDir} />`}
       ${open && !step.pending && html`
         <div class="gf-step-detail">
           ${step.content && html`
@@ -95,7 +98,7 @@ function prettyArgs(c) {
 }
 function asText(v) { return v == null ? '' : typeof v === 'string' ? v : JSON.stringify(v, null, 2); }
 
-export function TraceView({ steps, running, onExplain }) {
+export function TraceView({ steps, running, onExplain, runDir = null }) {
   const bottomRef = useRef(null);
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, [steps.length]);
 
@@ -105,7 +108,7 @@ export function TraceView({ steps, running, onExplain }) {
   const lastTurn = steps.length ? steps[steps.length - 1].turn : 0;
   return html`
     <div class="gf-trace">
-      ${steps.map(step => html`<${Step} key=${step.turn} step=${step} onExplain=${onExplain} defaultOpen=${step.turn === lastTurn && !!(step.toolResults || []).some(r => r?.error)} />`)}
+      ${steps.map(step => html`<${Step} key=${step.turn} step=${step} runDir=${runDir} onExplain=${onExplain} defaultOpen=${step.turn === lastTurn && !!(step.toolResults || []).some(r => r?.error)} />`)}
       ${running && !steps.some(s => s.pending) && html`<div class="gf-step gf-running"><i class="fas fa-spinner fa-spin"></i> Building…</div>`}
       <div ref=${bottomRef}></div>
     </div>`;

@@ -24,14 +24,20 @@ The top of the **Library** has a finished game to play: a survivors-style arena 
 
 ## Library
 
-- Browse curated game prompts, from 1980 arcade classics to modern indies. The
-  catalogue is split into stable primary categories, with independent filters
-  for collection, target stack, tag, **library** and **kind** (originals only,
-  variants only, or both). Search composes with every facet, so "every Three.js
-  variant" or "every original that provisions Phaser" is two clicks.
-- Categories and collections are registered in `data/categories.json`. New and
-  edited prompts store category, subcategory and collections explicitly;
-  existing seed and custom prompts receive backwards-compatible inferred values.
+- Browse 415 curated game prompts, from 1980 arcade classics to modern indies,
+  each under the real name of the game it is based on.
+- Pick one of 17 **genres** along the top, then a **subgenre** from the row that
+  opens below it: Racing splits into arcade racer, combat and kart, futuristic,
+  circuit, and top-down. Clicking the genre on a card jumps to that subgenre.
+- Filters for **platform** (normal screen or VR headset), collection, target
+  stack, tag, **library** and **kind** (originals only, variants only, or both)
+  work together with the genre and with search, so "every Three.js variant" or
+  "every VR racing game" is two clicks.
+- Every prompt has one genre and one subgenre from a fixed list, kept in
+  `data/categories.json` (with a copy in `services/promptGenres.js`; change both).
+  In **New prompt**, leave either on **Choose for me** to have it picked by the drafter
+  or from the tags. Prompts you saved under the older categories are shown under the new
+  genres, and your saved file is not rewritten.
 - Each card shows the target stack and a **"watch for"** note — the mechanics a lazy
   implementation tends to skip.
 - **New prompt** adds your own. Custom prompts and visibility state are kept in
@@ -45,6 +51,12 @@ The top of the **Library** has a finished game to play: a survivors-style arena 
 - The bin icon **hides** a prompt; it never deletes one. Every version stays on
   disk, a bar above the grid lists what is hidden, and one click restores it —
   hiding a prompt with variants leaves the variants reachable in the meantime.
+- **Add games with another AI.** Press **AI guide** to download a guide that
+  holds the format, the genre list, two finished examples and every title you
+  already have. Give it to any AI with the games you want, save its answer as a
+  `.json` file, and press **Import** (you can pick several files). Each game is
+  checked: good ones are added, and any that are not are listed with the reason,
+  which you can paste back to the AI. A game you already have is never replaced.
 - **Import / Export** moves the complete custom library, including versions and
   hidden state, as a portable JSON file. Curated seeds are never modified.
 - **Guided prompt wizard** is the default because you do not need to understand
@@ -154,12 +166,13 @@ project locally.
 
 ## VR games for Quest 3
 
-Choose **VR · Quest 3** in the Library category bar, or **Quest 3 Browser VR**
-in the Collection filter. The collection adds 16 build briefs: archery,
+Choose **VR headset (Quest 3)** in the Library's Platform filter, or **Quest 3
+Browser VR** in the Collection filter. VR games also appear under their own
+genre: VR racing is in Racing. The collection has 17 build briefs: archery,
 underwater submersible exploration, a Beat Saber-inspired rhythm game, an
 Elite-inspired space cockpit, lunar landing, car racing, flight simulation,
-tabletop city building, and eight more games to discover.
-The VR category also includes the existing Half-Life: Alyx brief.
+tabletop city building, and nine more games to discover.
+The Platform filter also includes the existing Half-Life: Alyx brief.
 
 These are prompts for generating games. Each selects the portable Three.js
 runtime and asks for immersive WebXR, Quest Touch controller input, menus you
@@ -250,7 +263,7 @@ benchmark table and is deliberately not styled as one.
 
 ## Batch builds
 
-Open **Batch** to build selected games one after another with the current in-app model or a local CLI agent (Claude Code, Codex, Antigravity and the others). A CLI batch can optionally name a CLI model; leave it empty to use that CLI’s default. Every game remains an independent append-only run with its own trace, budgets and validation evidence. **Skip existing** matches the complete executor identity. CLI batches require the Hub’s `serve.py` agent bridge.
+Open **Batch** to build selected games one after another with the current in-app model or a local CLI agent (Claude Code, Codex, Antigravity and the others). A CLI batch can optionally name a CLI model; leave it empty to use that CLI’s default. Every game remains an independent append-only run with its own trace, budgets and validation evidence. **Add to every game** asks each game in the batch for a level editor, music and sound, gamepad or Quest 3 controls; it starts as your Build ticks, and the batch keeps its own choice when resumed. **Skip existing** matches the complete executor identity, and only skips a game whose earlier run was asked for the same add-ons. CLI batches require the Hub’s `serve.py` agent bridge.
 
 The batch starts in the **Batches** tab and keeps running whichever tab you are on. The tab shows its progress (`▶ 12/40`), and so does the browser tab title.
 
@@ -452,6 +465,23 @@ when you improve the child again. AI suggestions become requirements only when
 you apply the edited instructions. You can also select a saved run in **Runs**,
 choose **Improve**, prepare the changes, and then press **Improve copy** in Build.
 
+### Visual reference guides (Build & Improve)
+
+Every game can optionally keep its own **Visual Reference Catalogue** of
+screenshots under `<data-root>/game-forge-v2/references/<game>/` (shared across
+all prompt levels and library lanes for that game). Open the catalogue from the
+images button on any **Library** card, or drop/paste/add screenshots directly in
+the **Visual guide** strip in **Build** or inside the **Improve** dialog (or send
+captures directly from **Arcade Playtest Lab**).
+
+Before clicking **Build** or **Fork & improve**, click `0–10` thumbnails to
+attach them for that run (1–4 focused shots work best). References are passed as
+a **visual style & graphics guide only** — staged in `.agent-inputs/` for CLI
+agents (cleaned up automatically) or sent as inline images to vision-capable
+models — and are never bundled into the generated game or used in **Batch**
+builds. Selected reference metadata is recorded in `forge.json` and `spec.json`
+without changing the frozen prompt text.
+
 ## Runs
 
 - Every build is saved. Pick a game, then select **up to two runs** to preview side
@@ -564,7 +594,8 @@ pretending every project follows the static-web contract.
 Briefs whose target is **C** are compiled in the browser by xcc, a C compiler
 that is itself WebAssembly, and played in the preview like a web game. No local
 compiler or server toolchain is involved. Thirty-six briefs written for this runtime
-are in the **C in the Browser** collection, and **New prompt → Target → C game**
+are in the **C in the Browser** collection, each titled with the game's own name
+and **(C)** (searching for an older title such as "Falling Blocks" still finds it), and **New prompt → Target → C game**
 makes your own.
 
 - **What the model writes.** Ordinary multi-file C: `src/main.c`, more `.c`/`.h`
@@ -600,7 +631,7 @@ makes your own.
   terminal) stay archived; they are not recompiled.
 - Needs a current Chrome: the runtime suspends WebAssembly with JSPI.
 
-### Build options: level editor, graphics API, UI library
+### Build options: level editor, controls, graphics API, UI library
 
 A row of options sits under the Build header. They change what the model is
 asked for and are recorded with the run; the brief text itself is never edited.
@@ -610,6 +641,7 @@ asked for and are recorded with the run; the brief text itself is never edited.
   palette, a cursor, playtest-and-return, validation, and save/load (web:
   localStorage plus JSON export/import; C: `data/custom.txt` plus the level
   printed to the console between `--- LEVEL BEGIN ---` and `--- LEVEL END ---`).
+- **Gamepad** and **Quest 3** (web games). See *Gamepad and Quest 3* below.
 - **Graphics** (C games): **`<gf.h>`**, **raylib** 6.2, **SDL2** 2.32.10,
   **SDL3** 3.4.20, or **OpenGL ES / WebGL** (GLFW + OpenGL ES 3.0, WebGL 2).
 - **UI library** (C games): **No library**, **Nuklear** 4.13.4, **sokol**
@@ -638,10 +670,54 @@ asked for and are recorded with the run; the brief text itself is never edited.
   Game Forge here), console output, whether the screen changed, and a sketch of
   the last frame. `main` returning 0 is fine (sokol and
   `emscripten_set_main_loop` programs keep running on browser frames).
-- **Batch builds** do not use these options yet; they build the briefs as
-  written (plain `<gf.h>`, no editor).
+- **Batch builds** can add the level editor, Music & sound, Gamepad and Quest 3
+  to every game (**Add to every game** in the New batch dialog). C games in a
+  batch always use plain `<gf.h>`.
 - The libraries live in `shared/lib/<lib>/<version>/`, prebuilt by
   `node tools/vendor-cgame-libs.mjs`; `shared/native/game-libs.json` lists them.
+
+### Gamepad and Quest 3
+
+Two ticks in the options row, for web games. **Both are on for new builds**
+until you untick them, and your choice is remembered. The brief text is never
+edited, and the run records what was asked for, so you can tell runs with and
+without them apart. To build a brief exactly as written, untick both.
+
+- **Gamepad:** the whole game, menus included, plays on a standard pad, with
+  analogue sticks, rumble, on-screen button hints, and pads that can be plugged
+  in at any time. Keyboard and mouse still work.
+- **Quest 3:** the game gets an **Enter VR** button and Touch controller
+  controls. First-person and cockpit games put you inside the world; others play
+  on a big virtual screen. It is still a normal game on a PC. This is a bigger
+  job for the model, so builds take longer and cost more. It is greyed out for
+  briefs that are already VR games.
+- **Revisions** (Improve, Fix preview, …) keep what the source run had. The
+  default does not apply to them, so fixing an old game never adds VR unless
+  you tick it for that revision.
+- A headset only offers **Enter VR** on an `https://` or `localhost` address.
+- **Still try it yourself.** Nothing presses pad buttons automatically, and the
+  VR check below is a simulation.
+- C, Rust and Python games do not have these options.
+
+### The simulated Quest 3 check
+
+After a build that asked for Quest 3, and after every build of a VR brief,
+validation also plays the game on a simulated Quest 3 (the one VR Forge uses).
+It presses **Enter VR**, lets the game run, pulls a trigger and leaves again. It
+takes a few seconds, and works with the tab in the background.
+
+- **What it checks:** the game enters VR, keeps drawing, gives each eye its own
+  picture, the picture is not blank, nothing throws an error, and VR ends
+  cleanly. The panel shows what the left eye saw.
+- **A game with Quest 3 added** gets warnings when its VR is broken, because the
+  flat game may be fine. **A VR brief** fails.
+- **Heal** and **Fix preview** pass the problems on to the model.
+- **Check an older run:** select it in **Runs** and press **Quest 3 check**. The
+  run is not changed; the result is saved beside it as `quest-check-<time>.json`.
+  If it found problems, **Fix preview** or **Improve** on that run passes them on
+  and ticks Quest 3 for the new copy.
+- **What it cannot tell you:** comfort, speed on the real headset, or whether
+  every action can be reached on the controllers.
 
 ### Music & sound
 

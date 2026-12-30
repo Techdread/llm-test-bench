@@ -83,7 +83,7 @@ function buildContext(prompt, htmlContent) {
  * Fix the captured runtime errors. Streams the corrected document.
  * onChunk receives the accumulated text so far (not deltas).
  */
-export async function healHtml({ providerId, modelId, prompt, html, errors, onChunk, onStats, params, signal }) {
+export async function healHtml({ providerId, modelId, prompt, html, errors, onChunk, onReasoning, onStats, onAgentEvent, onAgentLive, params, signal }) {
   const parts = buildContext(prompt, html);
   parts.push(`RUNTIME ERRORS CAPTURED IN SANDBOX:\n${errors.map((e, i) => `${i + 1}. ${e}`).join('\n')}`);
   parts.push('Fix these errors and return the complete corrected HTML document.');
@@ -97,7 +97,10 @@ export async function healHtml({ providerId, modelId, prompt, html, errors, onCh
     appTitle: 'Prompt Gallery',
     ...callLimits(signal),
     params,
+    onReasoning,
     onStats,
+    onAgentEvent,
+    onAgentLive,
     onChunk: (text) => {
       accumulated = text || '';
       onChunk?.(stripCodeFences(accumulated));
@@ -190,7 +193,7 @@ export async function auditHtml({ providerId, modelId, prompt, notes, checklist,
 
 /** Fresh focused repair call. Streams accumulated corrected HTML. */
 export async function repairAgainstAudit({
-  providerId, modelId, prompt, html, sandbox, failedChecks, repairTasks, onChunk, onStats, params, signal,
+  providerId, modelId, prompt, html, sandbox, failedChecks, repairTasks, onChunk, onReasoning, onStats, onAgentEvent, onAgentLive, params, signal,
 }) {
   const errors = sandbox?.timedOut
     ? ['Execution timed out — possible infinite loop or blocked load']
@@ -211,7 +214,10 @@ export async function repairAgainstAudit({
     userPrompt,
     appTitle: 'Prompt Gallery',
     ...callLimits(signal),
+    onReasoning,
     onStats,
+    onAgentEvent,
+    onAgentLive,
     params,
     onChunk: text => {
       accumulated = text || '';

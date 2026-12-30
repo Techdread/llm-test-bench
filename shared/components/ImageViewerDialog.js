@@ -12,7 +12,18 @@ import { useEffect, useRef, useState } from 'preact/hooks';
  * - `Escape` closes.
  * - The bottom-right corner is a native CSS `resize` handle.
  */
-export function ImageViewerDialog({ src, title, onClose, initialSize }) {
+const SIDE_KEY = 'image-viewer-side-by-side';
+
+/** `references` (optional): image sources to compare against, e.g. the
+ *  reference pictures a render was made from. When given, a toggle shows the
+ *  chosen reference beside the image at the same zoom. */
+export function ImageViewerDialog({ src, title, onClose, initialSize, references = [] }) {
+  const refs = (references || []).filter(Boolean);
+  const [side, setSide] = useState(() => localStorage.getItem(SIDE_KEY) !== '0');
+  const [refIndex, setRefIndex] = useState(0);
+  const pairing = side && refs.length > 0 && !!src;
+  const current = refs[Math.min(refIndex, refs.length - 1)];
+  const toggleSide = () => setSide(v => { localStorage.setItem(SIDE_KEY, v ? '0' : '1'); return !v; });
   const [pos, setPos] = useState(() => ({
     x: Math.max(40, Math.round(window.innerWidth * 0.18)),
     y: Math.max(40, Math.round(window.innerHeight * 0.12)),
@@ -22,6 +33,17 @@ export function ImageViewerDialog({ src, title, onClose, initialSize }) {
   const bodyRef = useRef(null);
   const dragRef = useRef(null);
   const sizeAppliedRef = useRef(false);
+
+  // Side by side, each picture fits its pane at 100% (both fully visible);
+  // zoom scales those limits.
+  const [boxH, setBoxH] = useState(500);
+  useEffect(() => {
+    if (!bodyRef.current || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(([entry]) => setBoxH(entry.contentRect.height));
+    watch.observe(bodyRef.current);
+    return () => watch.disconnect();
+  }, []);
+  const fit = { maxHeight: Math.max(80, boxH - 48) * scale + 'px', maxWidth: scale * 100 + '%' };
 
   // Apply the initial width/height exactly once, via a ref, so React never
   // re-asserts them on subsequent renders. CSS `resize: both` on the dialog
@@ -110,6 +132,11 @@ export function ImageViewerDialog({ src, title, onClose, initialSize }) {
           ${title || 'Preview'}
         </span>
         <div class="image-viewer-actions" onMouseDown=${(e) => e.stopPropagation()}>
+          ${refs.length > 0 && html`
+            <button class=${'btn-icon' + (pairing ? ' active' : '')} aria-pressed=${pairing}
+              title=${pairing ? 'Hide the reference picture' : 'Show the reference picture side by side'} onClick=${toggleSide}>
+              <i class="fa-solid fa-table-columns"></i>
+            </button>`}
           <button class="btn-icon" title="Zoom out (-)" onClick=${() => setScale(s => Math.max(0.25, +(s - 0.25).toFixed(2)))}>
             <i class="fa-solid fa-magnifying-glass-minus"></i>
           </button>
@@ -126,7 +153,22 @@ export function ImageViewerDialog({ src, title, onClose, initialSize }) {
         </div>
       </header>
       <div class="image-viewer-body" ref=${bodyRef} onWheel=${onWheel}>
-        ${src
+        ${pairing
+          ? html`<div class="image-viewer-pair">
+              <figure>
+                <figcaption>
+                  ${refs.length > 1 && html`<button class="btn-icon" title="Previous reference" onClick=${() => setRefIndex(i => (i + refs.length - 1) % refs.length)}><i class="fa-solid fa-chevron-left"></i></button>`}
+                  Reference${refs.length > 1 ? ` ${Math.min(refIndex, refs.length - 1) + 1} of ${refs.length}` : ''}
+                  ${refs.length > 1 && html`<button class="btn-icon" title="Next reference" onClick=${() => setRefIndex(i => (i + 1) % refs.length)}><i class="fa-solid fa-chevron-right"></i></button>`}
+                </figcaption>
+                <img src=${current} alt="Reference" draggable=${false} style=${fit} />
+              </figure>
+              <figure>
+                <figcaption>${title || 'Preview'}</figcaption>
+                <img src=${src} alt=${title || 'preview'} draggable=${false} style=${fit} />
+              </figure>
+            </div>`
+          : src
           ? html`<img
               src=${src}
               alt=${title || 'preview'}

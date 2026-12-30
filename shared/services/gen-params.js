@@ -168,20 +168,33 @@ export function extractUsage(usage) {
 export function createRunStats(now = () => Date.now(), telemetry = null) {
   const startedAt = now();
   let firstTokenAt = null;
+  let firstAnswerAt = null;
+  let firstThoughtAt = null;
   let finishedAt = null;
   let usage = null;
   let finishReason = null;
   let thought = false;
+  let reasoningChars = 0;
 
   return {
     markFirstToken() {
-      if (firstTokenAt === null) firstTokenAt = now();
+      const t = now();
+      if (firstTokenAt === null) firstTokenAt = t;
+      if (firstAnswerAt === null) firstAnswerAt = t;
       telemetry?.mark?.('firstToken');
     },
-    markReasoning() {
+    markReasoning(chunk = '') {
+      const t = now();
       thought = true;
-      if (firstTokenAt === null) firstTokenAt = now();
-      telemetry?.mark?.('firstThought');
+      if (firstTokenAt === null) firstTokenAt = t;
+      if (firstThoughtAt === null) firstThoughtAt = t;
+      const len = typeof chunk === 'string' ? chunk.length : (Number(chunk) || 0);
+      if (len > 0) {
+        reasoningChars += len;
+        telemetry?.thinking?.(Math.max(1, Math.round(reasoningChars / 4)));
+      } else {
+        telemetry?.mark?.('firstThought');
+      }
     },
     setUsage(raw) {
       const u = extractUsage(raw);
@@ -195,21 +208,28 @@ export function createRunStats(now = () => Date.now(), telemetry = null) {
       const end = finishedAt ?? now();
       const durationMs = end - startedAt;
       const ttftMs = firstTokenAt === null ? null : firstTokenAt - startedAt;
+      const thinkingMs = reasoningChars > 0 && firstThoughtAt !== null
+        ? Math.max(0, (firstAnswerAt ?? end) - firstThoughtAt)
+        : null;
       // Generation speed excludes the wait for the first token.
       const genMs = firstTokenAt === null ? null : end - firstTokenAt;
       const completion = usage?.completionTokens ?? null;
       const tokensPerSecond = (completion && genMs > 0)
         ? Number((completion / (genMs / 1000)).toFixed(2))
         : null;
+      const estimatedReasoningTokens = reasoningChars > 0 ? Math.max(1, Math.round(reasoningChars / 4)) : null;
       return {
         durationMs,
         ttftMs,
+        ...(thinkingMs != null ? { thinkingMs } : {}),
         tokensPerSecond,
         finishReason,
         // `thought` is observed, not assumed: it's true when the model actually
         // streamed reasoning, regardless of what the params asked for.
         thought: thought || (usage?.reasoningTokens ?? 0) > 0,
+        ...(reasoningChars > 0 ? { reasoningChars } : {}),
         ...(usage || {}),
+        ...(usage?.reasoningTokens == null && estimatedReasoningTokens != null ? { estimatedReasoningTokens } : {}),
       };
     },
   };

@@ -22,6 +22,7 @@ export const TOOL_CAPABILITIES = Object.freeze({
   list_files: 'project.file.list',
   generate_image: 'media.image.generate',
   preview_app: 'browser.preview.run',
+  inspect_visual: 'browser.visual.inspect',
   run_project: 'project.run',
   add_addon: 'project.addon',
   request_scope: 'project.scope',
@@ -36,6 +37,7 @@ export const DEFAULT_CAPABILITY_POLICIES = Object.freeze({
   'project.file.list': { permission: 'project-read', timeoutMs: 10_000, audited: true },
   'media.image.generate': { permission: 'media-generation', timeoutMs: 180_000, audited: true },
   'browser.preview.run': { permission: 'sandbox-preview', timeoutMs: 60_000, audited: true },
+  'browser.visual.inspect': { permission: 'sandbox-preview', timeoutMs: 90_000, audited: true },
   'project.run': { permission: 'sandbox-run', timeoutMs: 600_000, audited: true },
   'project.addon': { permission: 'project-write', timeoutMs: 30_000, audited: true },
   // Waits for the user to approve or refuse, so it gets a long timeout.
@@ -208,6 +210,59 @@ export const TOOLS = [
         throw new Error('Preview inspection is not wired up for this run.');
       }
       return ctx.previewInspector(dir, { viewport: args.viewport || null });
+    },
+  },
+  {
+    name: 'inspect_visual',
+    optional: true, // only offered when the run grants browser.visual.inspect
+    description: 'Boot the current project in a sandboxed browser and capture a visual observation (a still WebP image, a short compact MP4/WebM video clip, or a timestamped contact sheet) so you can SEE what actually rendered and moved, plus console/runtime errors and pixel-motion checks. Use mode:"still" for layout/title/UI checks and mode:"clip" (3-5 s) for animation, 3D motion, shaders, or gameplay with optional scripted actions.',
+    parameters: {
+      type: 'object',
+      properties: {
+        mode: {
+          type: 'string',
+          enum: ['still', 'clip', 'contact_sheet', 'turntable'],
+          description: 'What to capture. "still" for a single frame, "clip" for a compact short video (default 4s @ 8fps), "contact_sheet" for a timestamped frame grid, "turntable" for a square 3D clip.',
+        },
+        durationSec: { type: 'number', description: 'Clip or contact-sheet duration in seconds (1-8, default 4).' },
+        fps: { type: 'number', description: 'Clip frame rate (2-12, default 8).' },
+        startSec: { type: 'number', description: 'Start time in seconds (for forgeAnimation.renderAt(t)). Default 0.' },
+        frames: { type: 'number', description: 'Frame count for contact_sheet mode (2-9, default 6).' },
+        actions: {
+          type: 'array',
+          description: 'Optional scripted inputs to drive gameplay/UI during capture, e.g. [{"kind":"clickStart"},{"kind":"key","code":"ArrowRight","holdMs":600}].',
+          items: {
+            type: 'object',
+            properties: {
+              kind: { type: 'string', enum: ['clickStart', 'click', 'key', 'drag', 'wait'] },
+              code: { type: 'string' },
+              key: { type: 'string' },
+              selector: { type: 'string' },
+              x: { type: 'number' },
+              y: { type: 'number' },
+              dx: { type: 'number' },
+              dy: { type: 'number' },
+              holdMs: { type: 'number' },
+              ms: { type: 'number' },
+            },
+            required: ['kind'],
+          },
+        },
+        question: { type: 'string', description: 'Optional visual question to focus on, e.g. "Is the player visible above the terrain and does jumping look smooth?"' },
+      },
+    },
+    execute: async (args, dir, ctx = {}) => {
+      if (typeof ctx.visualInspector !== 'function') {
+        throw new Error('Visual inspection is not wired up for this run.');
+      }
+      const budget = ctx.budget?.beforeVisualInspection?.();
+      if (budget && !budget.ok) throw new Error(`Budget stopped visual inspection: ${budget.reason}`);
+      return ctx.visualInspector(dir, {
+        ...args,
+        runDir: ctx.runDir || null,
+        turn: ctx.turn || 0,
+        preferFormat: ctx.preferVisualFormat || 'video',
+      });
     },
   },
   {

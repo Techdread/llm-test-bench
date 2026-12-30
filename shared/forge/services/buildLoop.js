@@ -8,6 +8,13 @@
 
 import { getOpenAIToolsArray, normalizeToolArgs, runTool } from './agentTools.js';
 import { createBudgetLedger, normalizeBudgets } from './budgets.js';
+import { modelModalities as detectModelModalities } from '../../services/model-vision.js';
+import {
+  adaptMessagesForModalities,
+  imageUrlPart,
+  stripInlineMediaForTrace,
+  videoUrlPart,
+} from '../../services/multimodal-parts.js';
 
 // Keep this service importable under node:test. The shared provider facade has
 // browser settings side effects, so load it only when an actual completion is
@@ -17,14 +24,21 @@ async function modelCompletion(params) {
   return streamChatCompletion(params);
 }
 
-// The model's context window in tokens, from the provider's (cached) model list;
-// null when the provider does not say.
-async function modelContextTokens(providerId, modelId) {
+// Lookup model metadata from the provider's (cached) model list; returns null
+// when unavailable (e.g. under node tests).
+async function lookupProviderModel(providerId, modelId) {
   try {
     const { fetchProviderModels } = await import('../../services/model-providers.js');
     const models = await fetchProviderModels(providerId);
-    return Number(models.find(model => model.modelId === modelId)?.contextLength) || null;
+    return models.find(model => model.modelId === modelId) || null;
   } catch { return null; }
+}
+
+// The model's context window in tokens, from the provider's (cached) model list;
+// null when the provider does not say.
+async function modelContextTokens(providerId, modelId) {
+  const model = await lookupProviderModel(providerId, modelId);
+  return Number(model?.contextLength) || null;
 }
 
 export const WEB_SYSTEM_PROMPT = `You are an expert game engineer building a COMPLETE, PLAYABLE game as a multi-file web project inside a sandbox directory. You author the project entirely through tool calls.
@@ -129,6 +143,17 @@ export async function runBuild({
   // preview_app tool, `projectRunner` backs run_project for a native Forge,
   // and `completionEvidence` decides when a project is finished.
   previewInspector = null, projectRunner = null, completionEvidence = inspectProjectCompletion,
+  // Visual/video self-inspection ("Eyes for the Forge"):
+  // - `visualInspector(dir, options)` backs the `inspect_visual` tool.
+  // - `runDir` lets evidence clips/stills persist once under `<runDir>/evidence/`.
+  // - `modelModalities` overrides modality detection ({ image, video, preferredVisual }).
+  // - `visualCritic` (optional `{ providerId, modelId }` or async callback) watches
+  //   captured stills/clips on behalf of a text-only coding model.
+  visualInspector = null, runDir = null, modelModalities = null, visualCritic = null,
+  // false: a fresh build ends only on report_done (or a turn with no tool call),
+  // never the moment the required files exist (Spec Ladder, whose only required
+  // file is index.html, written first).
+  inferCompletion = true,
   // `addonProvider(dir, paths)` backs add_addon (the Three.js Forges).
   addonProvider = null,
   // Focused changes (spec 351): `writeGuard({ path, next, previous })` may
@@ -170,9 +195,11 @@ export async function runBuild({
   const startTurn = Math.max(0, Number(resume?.turn) || 0);
   const steps = [];
   const capabilityAudit = [];
+  const evidenceRefs = [];
+  const mediaRefLookup = new Map();
   const telemetry = {
     turns: 0, toolCalls: 0, failedCalls: 0, filesWritten: 0, edits: 0, bytesWritten: 0,
-    redundantWrites: 0, promptTokens: 0, completionTokens: 0,
+    redundantWrites: 0, visualInspections: 0, promptTokens: 0, completionTokens: 0,
     startedAt: Date.now(), finishedAt: null, stopReason: null,
   };
   let doneSummary = null;
@@ -193,12 +220,23 @@ export async function runBuild({
 
   const budget = createBudgetLedger(budgets);
   const initialCompletion = await completionEvidence(directoryHandle, stack);
-  const inferFreshCompletion = !initialCompletion.complete;
+  const inferFreshCompletion = inferCompletion && !initialCompletion.complete;
   onBudget?.(budget.snapshot());
 
-  if (contextTokens === undefined) {
-    contextTokens = completion === modelCompletion ? await modelContextTokens(providerId, modelId) : null;
+  let resolvedModel = null;
+  if (contextTokens === undefined || modelModalities === null) {
+    if (completion === modelCompletion) {
+      resolvedModel = await lookupProviderModel(providerId, modelId);
+    }
   }
+  if (contextTokens === undefined) {
+    contextTokens = Number(resolvedModel?.contextLength) || null;
+  }
+  const resolvedModalities = modelModalities || (resolvedModel
+    ? detectModelModalities(resolvedModel)
+    : { image: null, video: null, preferredVisual: 'video' });
+  const providerType = resolvedModel?.providerType || '';
+  const preferVisualFormat = resolvedModalities.preferredVisual === 'video' ? 'video' : 'image';
   const keepReadChars = readBudgetChars(contextTokens);
 
   // ── Progress / stuck tracking (see createProgressTracker) ──
@@ -210,7 +248,11 @@ export async function runBuild({
     if (abortSignal?.aborted) throw new Error('Run cancelled');
     if (onCheckpoint && turn > startTurn) {
       try {
-        await onCheckpoint({ turn, messages: compactToolHistory(messages, { keepReadChars }), at: new Date().toISOString() });
+        await onCheckpoint({
+          turn,
+          messages: stripInlineMediaForTrace(compactToolHistory(messages, { keepReadChars }), mediaRefLookup),
+          at: new Date().toISOString(),
+        });
       } catch (error) { console.warn('[buildLoop] checkpoint failed', error); }
     }
     await pauseGate({ phase: 'before-turn', turn: turn + 1 });
@@ -218,11 +260,18 @@ export async function runBuild({
     // Snapshot the exact request going on the wire and surface it as a *pending*
     // step BEFORE the model call. If chatCompletion throws (e.g. a local model's
     // context-overflow 400), the failing request stays visible in the trace/inspector.
-    const wireMessages = compactToolHistory(messages, { keepReadChars });
+    // Inline base64 media is stripped to compact evidence refs in trace snapshots so
+    // trace.json / trace.jsonl never bloat.
+    const compactedMessages = compactToolHistory(messages, { keepReadChars });
+    const wireMessages = adaptMessagesForModalities(compactedMessages, {
+      supportsVideo: resolvedModalities.video,
+      supportsImage: resolvedModalities.image,
+      providerType,
+    });
     const request = {
       providerId, modelId, model: modelId,
       tools: tools.map(t => t.function?.name),
-      messages: clone(wireMessages),
+      messages: stripInlineMediaForTrace(compactedMessages, mediaRefLookup),
     };
     onStep?.({
       turn: turn + 1, type: 'assistant', content: null, toolCalls: null,
@@ -308,6 +357,7 @@ export async function runBuild({
       });
       step.toolResults = [];
       noToolStreak = 0;
+      const pendingVisualObservations = [];
       onStep?.(step); // show the tool calls immediately; results stream in below
       for (const tc of step.toolCalls) {
         if (abortSignal?.aborted) throw new Error('Run cancelled');
@@ -318,13 +368,18 @@ export async function runBuild({
         telemetry.toolCalls++;
         if (tc.name === 'report_done') doneSummary = tc.arguments.summary || 'done';
 
-        // Long-running tools (generate_image) report progress into the trace.
+        // Long-running tools report progress into the trace.
         if (tc.name === 'generate_image') { step.status = `Generating ${tc.arguments.path || 'image'}…`; onStep?.(step); }
+        if (tc.name === 'inspect_visual') { step.status = `Capturing visual ${tc.arguments.mode || 'still'}…`; onStep?.(step); }
         const ctx = {
           signal: abortSignal,
           appId,
           budget,
           previewInspector,
+          visualInspector,
+          runDir,
+          turn: turn + 1,
+          preferVisualFormat,
           projectRunner,
           addonProvider,
           writeGuard,
@@ -352,19 +407,75 @@ export async function runBuild({
         }
         if (!exec.error && tc.name === 'edit_file') telemetry.edits++;
         if (tc.name === 'generate_image' && !exec.error) telemetry.imagesGenerated = (telemetry.imagesGenerated || 0) + 1;
-        const result = { toolName: tc.name, ...exec };
-        step.toolResults.push(result);
-        onStep?.(step); // stream this result into the trace
-        messages.push({
-          role: 'tool', tool_call_id: tc.id,
-          content: result.error || (typeof result.result === 'string' ? result.result : JSON.stringify(result.result)),
-        });
+
+        const visualPayload = (!exec.error && exec.result && typeof exec.result === 'object' && exec.result.media?.dataUrl)
+          ? exec.result
+          : null;
+        if (visualPayload) {
+          telemetry.visualInspections = (telemetry.visualInspections || 0) + 1;
+          const ref = visualPayload.ref || visualPayload.media?.ref || null;
+          if (ref) {
+            evidenceRefs.push(ref);
+            mediaRefLookup.set(visualPayload.media.dataUrl, ref);
+            if (visualPayload.media.fallbackImageDataUrl) {
+              mediaRefLookup.set(visualPayload.media.fallbackImageDataUrl, ref);
+            }
+            step.visualEvidence = [...(step.visualEvidence || []), ref];
+          }
+          pendingVisualObservations.push({
+            toolName: tc.name,
+            question: tc.arguments?.question || '',
+            summary: visualPayload.summary || '',
+            media: visualPayload.media,
+            ref,
+          });
+          // Store ONLY compact metadata (never base64 data URLs) in trace steps.
+          const traceResult = {
+            toolName: tc.name,
+            valid: exec.valid,
+            error: null,
+            capability: exec.capability,
+            result: {
+              summary: visualPayload.summary || '',
+              ...(ref ? { ref } : {}),
+              ...(visualPayload.diagnostics ? { diagnostics: visualPayload.diagnostics } : {}),
+            },
+          };
+          step.toolResults.push(traceResult);
+          onStep?.(step);
+          messages.push({
+            role: 'tool', tool_call_id: tc.id,
+            content: visualPayload.summary || 'Visual capture completed; see the attached visual observation immediately following.',
+          });
+        } else {
+          const result = { toolName: tc.name, ...exec };
+          step.toolResults.push(result);
+          onStep?.(step); // stream this result into the trace
+          messages.push({
+            role: 'tool', tool_call_id: tc.id,
+            content: result.error || (typeof result.result === 'string' ? result.result : JSON.stringify(result.result)),
+          });
+        }
         onBudget?.(budget.snapshot());
         if (!budget.decision.allowed) {
           step.note = `Budget stopped: ${budget.decision.reason}`;
           stopReason = 'budget';
           break;
         }
+      }
+
+      // Append any captured visual/video observations AFTER all tool results for
+      // this turn so OpenAI assistant(tool_calls) -> tool* pairing stays valid.
+      for (const obs of pendingVisualObservations) {
+        const obsMessage = await buildVisualObservationMessage(obs, {
+          modalities: resolvedModalities,
+          providerType,
+          visualCritic,
+          completion,
+          appTitle,
+          signal: abortSignal,
+        });
+        if (obsMessage) messages.push(obsMessage);
       }
 
       // ── Progress / stuck check for this turn ──
@@ -454,7 +565,134 @@ export async function runBuild({
     capabilities: allowedCapabilities,
     capabilityPolicies,
     capabilityAudit,
+    evidenceRefs,
   };
+}
+
+/**
+ * Build the follow-up `role: 'user'` message that delivers a captured image or
+ * video clip to the model (or routes it through an optional multimodal critic
+ * when the coding model is text-only).
+ */
+async function buildVisualObservationMessage(obs, {
+  modalities, providerType, visualCritic, completion, appTitle, signal,
+}) {
+  const { media, ref, summary, question } = obs;
+  const label = ref?.path || media.kind || 'visual capture';
+  const focus = question ? `\nFocus question: ${question}` : '';
+  const intro = `Visual inspection capture (${label}). Examine what actually rendered and moved, compare it against the brief, and fix any visual, layout, lighting, camera, or motion defects with edit_file before calling report_done.${focus}`;
+
+  // Case 1: Text-only coding model → invoke optional visualCritic or fall back to text telemetry.
+  if (modalities?.image === false && modalities?.video !== true) {
+    if (visualCritic) {
+      try {
+        const critique = await runVisualCritic(visualCritic, obs, { completion, appTitle, signal });
+        if (critique) {
+          return {
+            role: 'user',
+            _visualObservation: true,
+            _evidenceRef: ref || null,
+            content: `Visual critic review of ${label}:${focus}\n\n${critique}\n\nUse edit_file to address real defects before calling report_done.`,
+          };
+        }
+      } catch (e) {
+        return {
+          role: 'user',
+          _visualObservation: true,
+          _evidenceRef: ref || null,
+          content: `Visual critic call failed (${e.message}). Rely on the pixel/console telemetry above (${label}).`,
+        };
+      }
+    }
+    return {
+      role: 'user',
+      _visualObservation: true,
+      _evidenceRef: ref || null,
+      content: `Note: this coding model is text-only, so the captured media (${label}) could not be attached directly. Review the pixel/motion telemetry and console output above.${focus}`,
+    };
+  }
+
+  // Case 2: Video clip captured.
+  if (media.kind === 'video') {
+    const canSendVideo = providerType !== 'lmstudio' && modalities?.video !== false;
+    if (canSendVideo) {
+      return {
+        role: 'user',
+        _visualObservation: true,
+        _evidenceRef: ref || null,
+        content: [
+          { type: 'text', text: intro },
+          videoUrlPart(media.dataUrl, {
+            fallbackImageUrl: media.fallbackImageDataUrl || '',
+            evidenceRef: ref || null,
+          }),
+        ],
+      };
+    }
+    if (media.fallbackImageDataUrl) {
+      return {
+        role: 'user',
+        _visualObservation: true,
+        _evidenceRef: ref || null,
+        content: [
+          { type: 'text', text: `${intro}\n(Provided as a timestamped WebP contact sheet because this model accepts images rather than raw video.)` },
+          imageUrlPart(media.fallbackImageDataUrl, { evidenceRef: ref || null }),
+        ],
+      };
+    }
+  }
+
+  // Case 3: Image still or contact sheet.
+  return {
+    role: 'user',
+    _visualObservation: true,
+    _evidenceRef: ref || null,
+    content: [
+      { type: 'text', text: intro },
+      imageUrlPart(media.dataUrl, { evidenceRef: ref || null }),
+    ],
+  };
+}
+
+async function runVisualCritic(visualCritic, obs, { completion, appTitle, signal }) {
+  if (typeof visualCritic === 'function') {
+    return String((await visualCritic({ ...obs, signal })) || '').trim();
+  }
+  if (!visualCritic?.providerId || !visualCritic?.modelId) return '';
+  const { media, ref, summary, question } = obs;
+  const criticModel = await lookupProviderModel(visualCritic.providerId, visualCritic.modelId);
+  const criticModalities = criticModel
+    ? detectModelModalities(criticModel)
+    : { image: true, video: true, preferredVisual: 'video' };
+  const mediaPart = (media.kind === 'video' && criticModalities.video !== false && criticModel?.providerType !== 'lmstudio')
+    ? videoUrlPart(media.dataUrl, { fallbackImageUrl: media.fallbackImageDataUrl || '', evidenceRef: ref || null })
+    : imageUrlPart(media.fallbackImageDataUrl || media.dataUrl, { evidenceRef: ref || null });
+  const criticMessages = adaptMessagesForModalities([
+    {
+      role: 'system',
+      content: 'You are a concise visual QA critic for generated interactive web/3D code. Report concrete visual, layout, lighting, proportion, camera, animation, and readability defects in 3-6 crisp bullet points. State clearly if it looks good.',
+    },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: `Inspect this rendered output.\nCapture telemetry:\n${summary}${question ? `\nFocus question: ${question}` : ''}` },
+        mediaPart,
+      ],
+    },
+  ], {
+    supportsVideo: criticModalities.video,
+    supportsImage: criticModalities.image,
+    providerType: criticModel?.providerType || '',
+  });
+  const res = await completion({
+    providerId: visualCritic.providerId,
+    modelId: visualCritic.modelId,
+    messages: criticMessages,
+    appTitle,
+    returnResponse: true,
+    signal,
+  });
+  return String(res?.choices?.[0]?.message?.content || '').trim();
 }
 
 /**
@@ -478,6 +716,11 @@ export function compactToolHistory(messages = [], { keepReadChars = KEEP_READ_CH
     .map((message, index) => message?.role === 'assistant' && message.tool_calls?.length ? index : -1)
     .filter(index => index >= 0);
   const newestToolTurn = toolTurns.at(-1);
+  // Keep only the single newest visual observation inline on the wire (and only
+  // when it belongs to the newest tool turn, so old clips/stills are never
+  // re-uploaded turn after turn).
+  const newestVisualObs = messages.reduce((last, m, i) => (m?._visualObservation ? i : last), -1);
+  const keepVisualObs = newestVisualObs > (newestToolTurn ?? -1) ? newestVisualObs : -1;
   const reads = readsInView(messages, keepReadChars, newestToolTurn);
   const out = [];
   let openToolIds = new Set();
@@ -485,6 +728,15 @@ export function compactToolHistory(messages = [], { keepReadChars = KEEP_READ_CH
 
   for (let index = 0; index < messages.length; index++) {
     const message = messages[index];
+    if (message?._visualObservation && index !== keepVisualObs) {
+      const refPath = message._evidenceRef?.path ? ` (${message._evidenceRef.path})` : '';
+      out.push({
+        role: 'user',
+        content: `[Earlier visual inspection media${refPath} omitted from active context to save tokens — saved on disk in evidence/.]`,
+      });
+      openToolIds = new Set();
+      continue;
+    }
     if (index !== newestToolTurn && message?.role === 'assistant' && message.tool_calls?.length) {
       const resultById = new Map();
       let cursor = index + 1;

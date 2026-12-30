@@ -8,6 +8,7 @@
     "title",
     "set",
     "category",
+    "subcategory",
     "tags",
     "era"
   ],
@@ -38,7 +39,7 @@
       "skipExisting": {
         "type": "boolean",
         "default": false,
-        "description": "Skip briefs this executor already built (passed or warned)."
+        "description": "Skip briefs this executor already built (passed or warned) with the add-ons asked for here."
       },
       "delayMs": {
         "type": "integer",
@@ -51,6 +52,26 @@
         "default": 3,
         "minimum": 0,
         "description": "End early when this many builds in a row fail without writing a file (0: never)."
+      },
+      "levelEditor": {
+        "type": "boolean",
+        "default": false,
+        "description": "Ask every game for a built-in level editor."
+      },
+      "sound": {
+        "type": "boolean",
+        "default": false,
+        "description": "Ask every game for music and sound effects."
+      },
+      "gamepad": {
+        "type": "boolean",
+        "default": true,
+        "description": "Ask every web game to be fully playable on a gamepad. false: the briefs as written."
+      },
+      "quest": {
+        "type": "boolean",
+        "default": true,
+        "description": "Ask every web game to be playable in VR on a Quest 3 as well (skipped for briefs that are already VR games). false: the briefs as written."
       }
     }
   }

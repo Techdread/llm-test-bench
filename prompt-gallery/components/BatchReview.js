@@ -3,6 +3,10 @@ import { useState, useEffect, useMemo, useRef, useCallback } from 'preact/hooks'
 import { VerificationBadge, VerificationDetails } from './VerificationBadge.js';
 import { RatingWidget } from './RatingWidget.js';
 import { ratingFromKey, RATING_MAX } from '../services/rating.js';
+import { formatStatsLine } from '../services/batchMetrics.js';
+import { ThinkingTraceViewer } from '../../shared/components/ThinkingTraceViewer.js';
+
+export { ThinkingTraceViewer };
 
 // Live HTML preview in a sandboxed iframe. srcdoc is (re)applied after the
 // element is laid out and cleared first, so swapping generations tears down the
@@ -65,7 +69,7 @@ export function HtmlLightbox({ html: content, title, subtitle, emptyMessage = ''
 // resetKey: changes when `rows` describes a different run — jumps back to the first.
 // onRate(id, value): when given, the shown generation can be judged 0–10 with
 //       the stars or the number keys (1–9, 0 = 10).
-export function BatchReview({ rows, resetKey, onOpen, onRate }) {
+export function BatchReview({ rows, resetKey, onOpen, onRate, loadThinking }) {
   const [pos, setPos] = useState(0);
 
   const reviewable = useMemo(
@@ -116,17 +120,8 @@ export function BatchReview({ rows, resetKey, onOpen, onRate }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [onRate, curId]);
 
-  // Per-generation telemetry: how fast, and whether the model actually thought.
-  const statsBits = (s) => {
-    if (!s) return null;
-    const bits = [];
-    if (s.tokensPerSecond != null) bits.push(`${s.tokensPerSecond} tok/s`);
-    if (s.ttftMs != null) bits.push(`${(s.ttftMs / 1000).toFixed(1)}s to first token`);
-    if (s.completionTokens != null) bits.push(`${s.completionTokens} tokens`);
-    if (s.thought) bits.push(`thought${s.reasoningTokens ? ` (${s.reasoningTokens})` : ''}`);
-    if (s.finishReason && s.finishReason !== 'stop') bits.push(s.finishReason);
-    return bits.length ? bits.join(' · ') : null;
-  };
+  // Per-generation telemetry: speed, TTFT, token counts, thinking, and finish reason.
+  const statsBits = (s) => formatStatsLine(s);
 
   return html`
     <div class="batch-run-body">
@@ -203,6 +198,12 @@ export function BatchReview({ rows, resetKey, onOpen, onRate }) {
               ${statsBits(cur.stats) ? html`<span class="batch-stats-line">${statsBits(cur.stats)}</span>` : null}
             </div>
           `}
+          <${ThinkingTraceViewer}
+            id=${cur.id}
+            hasThinking=${!!cur.hasThinking}
+            stats=${cur.stats}
+            loadThinking=${loadThinking}
+          />
           ${cur.verification && html`<${VerificationDetails}
             verification=${cur.verification}
             parentId=${cur.parentId}

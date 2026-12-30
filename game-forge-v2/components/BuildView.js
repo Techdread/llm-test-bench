@@ -15,7 +15,8 @@ import { normalizeBudgets } from '../services/budgets.js';
 import { TIME_LIMITS_WHEN_ON } from '../../shared/forge/services/budgets.js';
 import { TurnLimitInput } from '../../shared/forge/components/TurnLimitInput.js';
 import { BuildOptions } from './BuildOptions.js';
-import { runBuildOptions } from '../services/buildOptions.js';
+import { normalizeGameOptions, runBuildOptions } from '../services/buildOptions.js';
+import { ReferenceGuideStrip } from './ReferenceCataloguePanel.js';
 
 export function BuildView({
   game, running, steps, telemetry, doneSummary, buildError,
@@ -24,7 +25,10 @@ export function BuildView({
   onRun, onCancel, onCancelAll, onHeal, onImprove, activeRunCount = 0,
   pauseState = 'running', pauseContext = null, canPause = false, onPause, onResume,
   maxTurns, onMaxTurns, imageAssets, onImageAssets,
-  buildOptions, onBuildOptions,
+  visualInspection, onVisualInspection, playtestHook, onPlaytestHook, runDir,
+  selectedRefIds = [], onSelectedRefIds, refVersion = 0, onRefsChanged,
+  modelSupportsImage = true,
+  buildOptions, onBuildOptions, onRevisionControls,
   projectHandle, previewNonce, rating, onRate,
   coachPolicy, onOpenSettings, hasRoot,
   lifecycleStatus, stopReason, validation,
@@ -42,6 +46,8 @@ export function BuildView({
   // Which executor runs the build — provider model or CLI agent — is chosen in
   // the toolbar picker; this view only reacts to it.
   const isAgent = backend === 'agent';
+  // The run being revised, when this build is a revision.
+  const sourceMeta = iterationRequest?.sources?.[0]?.meta || null;
   const agent = AGENTS.find(a => a.id === agentId);
 
   // "No timeout" is not a separate setting: it is the two time budgets set to 0.
@@ -87,6 +93,16 @@ export function BuildView({
             <input type="checkbox" checked=${!!imageAssets} onChange=${e => onImageAssets(e.target.checked)} disabled=${running} />
             <i class="fas fa-image"></i> AI assets
           </label>`}
+          ${onVisualInspection && html`<label class="gf-toggle" title=${isAgent
+            ? 'After the CLI agent builds, capture a compact video clip + timestamped WebP contact sheet in the browser (saved under evidence/) and run a focused visual review & fix pass with the agent.'
+            : 'Give the model eyes via inspect_visual: captures compact WebP stills or short model-resolution MP4/WebM clips (with WebP contact-sheet fallback for image-only models) saved once under evidence/.'}>
+            <input type="checkbox" checked=${!!visualInspection} onChange=${e => onVisualInspection(e.target.checked)} disabled=${running} />
+            <i class="fas fa-eye"></i> Visual check
+          </label>`}
+          ${onPlaytestHook && String(game.targetStack || 'web').toLowerCase() === 'web' && html`<label class="gf-toggle" title="Ask the model to expose a zero-dependency window.__FORGE_PLAYTEST__ telemetry & config hook so Arcade Playtest Lab can run turbo balance sweeps, death heatmaps and AI auto-tuning.">
+            <input type="checkbox" checked=${!!playtestHook} onChange=${e => onPlaytestHook(e.target.checked)} disabled=${running} />
+            <i class="fas fa-robot"></i> Playtest hook
+          </label>`}
           <button class="gf-btn" disabled=${running} title="Configure hard time, file, size, image, token, and native-validation limits"
             onClick=${() => setEditBudgets(true)}><i class="fas fa-gauge-high"></i> Budgets</button>
           ${String(game.targetStack || 'web').toLowerCase() === 'web' && html`
@@ -127,10 +143,27 @@ export function BuildView({
       ${onBuildOptions && html`
         <${BuildOptions}
           value=${iterationRequest ? runBuildOptions(buildOptions, iterationRequest) : buildOptions}
-          onChange=${next => onBuildOptions(iterationRequest ? { ...buildOptions, levelEditor: next.levelEditor, sound: next.sound } : next)}
-          targetStack=${game.targetStack}
+          onChange=${next => {
+            // In a revision, gamepad and Quest 3 belong to that revision, not to the saved defaults.
+            if (!sourceMeta) { onBuildOptions(next); return; }
+            onBuildOptions({ ...buildOptions, levelEditor: next.levelEditor, sound: next.sound });
+            onRevisionControls?.({ gamepad: next.gamepad, quest: next.quest });
+          }}
+          game=${game}
+          kept=${sourceMeta ? normalizeGameOptions(sourceMeta.buildOptions) : null}
           disabled=${running}
-          inherited=${!!iterationRequest?.sources?.[0]?.meta} />`}
+          inherited=${!!sourceMeta} />`}
+      ${onSelectedRefIds && iterationRequest?.kind !== 'fork' && html`
+        <${ReferenceGuideStrip}
+          game=${game}
+          hasRoot=${hasRoot}
+          disabled=${running}
+          selectedIds=${selectedRefIds}
+          onChangeSelectedIds=${onSelectedRefIds}
+          refVersion=${refVersion}
+          onRefsChanged=${onRefsChanged}
+          modelSupportsImage=${modelSupportsImage}
+        />`}
       ${!hasRoot && html`<div class="gf-warn"><i class="fas fa-triangle-exclamation"></i> No data root connected — click the folder icon in the toolbar. Builds are written to disk under it.</div>`}
       ${isAgent && html`<div class="gf-warn gf-warn-agent"><i class="fas fa-robot"></i> External agent (<b>${agent?.label || agentId}</b>) runs on your machine via the local bridge — it can write files${agent?.shell ? ' and run shell commands' : ''} inside this run's project directory. It uses your own CLI login.${agent?.proseOnly ? ' This CLI reports no structured events, so the trace shows its messages only — watch the preview for progress.' : ''}</div>`}
       ${running && pauseState !== 'running' && html`
@@ -191,8 +224,8 @@ export function BuildView({
         <div class="gf-build-left">
           <div class="gf-panel-title">${isAgent ? `${agent?.label || 'Agent'} activity` : 'Build trace'}</div>
           ${isAgent
-            ? html`<${AgentTrace} events=${agentEvents} running=${running} agentLabel=${agent?.label} live=${agentLive} />`
-            : html`<${TraceView} steps=${steps} running=${running}
+            ? html`<${AgentTrace} events=${agentEvents} running=${running} agentLabel=${agent?.label} live=${agentLive} runDir=${runDir} />`
+            : html`<${TraceView} steps=${steps} running=${running} runDir=${runDir}
                 onExplain=${failure => { setExplainTarget({ kind: 'tool-failure', ...failure }); setShowCoach(true); }} />`}
           ${!isAgent && steps.length > 0 && html`<${WireInspector} steps=${steps} />`}
           <div class="gf-coach-toggle">

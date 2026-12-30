@@ -364,3 +364,81 @@ export function downloadRecording(recording, title = 'recording', dependencies =
   setTimeout(() => urlApi.revokeObjectURL(url), 1000);
   return filename;
 }
+
+/**
+ * Record a list of still frames as a video (Spec Ladder, spec 357 § Video and
+ * frames): each frame is drawn on a canvas and recorded through
+ * canvas.captureStream() and MediaRecorder, one frame every 1/fps seconds, so
+ * the result is a time-lapse of the frames in order. Frames of other sizes are
+ * letterboxed into the first frame's size. A caption, when given, is burned in.
+ *
+ * @param {Array<{ bitmap?: ImageBitmap, blob?: Blob, caption?: string }>} frames
+ * @param {{ fps?: number, format?: 'webm'|'mp4', maxWidth?: number, captions?: boolean }} [options]
+ * @returns {Promise<{ blob: Blob, mimeType: string, frames: number, durationMs: number } | null>}
+ *   null when there is nothing to record or the browser cannot record a canvas.
+ */
+export async function recordCanvas(frames, { fps = 10, format = 'webm', maxWidth = 960, captions = true } = {}, dependencies = {}) {
+  const scope = dependencies.scope || globalThis;
+  const doc = scope.document;
+  const MediaRecorderClass = dependencies.MediaRecorderClass || scope.MediaRecorder;
+  const list = (frames || []).filter(f => f && (f.bitmap || f.blob));
+  if (!list.length || !doc || !MediaRecorderClass) return null;
+
+  const images = [];
+  for (const f of list) images.push({ image: f.bitmap || await scope.createImageBitmap(f.blob), owned: !f.bitmap, caption: f.caption || '' });
+  const first = images[0].image;
+  const scale = Math.min(1, maxWidth / first.width);
+  const width = Math.max(2, Math.round(first.width * scale / 2) * 2);
+  const height = Math.max(2, Math.round(first.height * scale / 2) * 2);
+  const canvas = doc.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (typeof canvas.captureStream !== 'function') return null;
+  const stream = canvas.captureStream(0);
+  const track = stream.getVideoTracks()[0];
+  const mimeType = chooseRecordingMimeType(MediaRecorderClass, format);
+  let recorder;
+  try { recorder = new MediaRecorderClass(stream, mimeType ? { mimeType } : {}); } catch { recorder = new MediaRecorderClass(stream); }
+  const chunks = [];
+  recorder.ondataavailable = event => { if (event.data?.size) chunks.push(event.data); };
+  const stopped = new Promise(resolve => { recorder.onstop = resolve; });
+
+  const draw = ({ image, caption }) => {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, width, height);
+    const s = Math.min(width / image.width, height / image.height);
+    const w = image.width * s;
+    const h = image.height * s;
+    ctx.drawImage(image, (width - w) / 2, (height - h) / 2, w, h);
+    if (captions && caption) {
+      const size = Math.max(12, Math.round(height / 32));
+      ctx.font = `${size}px sans-serif`;
+      const pad = Math.round(size / 2);
+      const textW = ctx.measureText(caption).width;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+      ctx.fillRect(0, height - size - pad * 2, textW + pad * 2, size + pad * 2);
+      ctx.fillStyle = '#fff';
+      ctx.fillText(caption, pad, height - pad - Math.round(size * 0.15));
+    }
+    track.requestFrame?.();
+  };
+
+  const frameMs = 1000 / Math.max(1, fps);
+  const startedAt = Date.now();
+  draw(images[0]);
+  recorder.start();
+  for (let i = 0; i < images.length; i++) {
+    draw(images[i]);
+    await new Promise(resolve => setTimeout(resolve, frameMs));
+  }
+  // Hold the last frame for one more tick so it is not cut short.
+  draw(images.at(-1));
+  await new Promise(resolve => setTimeout(resolve, frameMs));
+  recorder.stop();
+  await stopped;
+  track.stop();
+  for (const entry of images) if (entry.owned) entry.image.close?.();
+  const type = recorder.mimeType || mimeType || 'video/webm';
+  return { blob: new Blob(chunks, { type }), mimeType: type, frames: images.length, durationMs: Date.now() - startedAt };
+}

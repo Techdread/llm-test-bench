@@ -34,6 +34,24 @@ function isImagePart(part) {
   return part?.type === 'image_url' && part.image_url;
 }
 
+function isVideoPartWithFallback(part) {
+  if (!part || (part.type !== 'video_url' && part.type !== 'input_video')) return false;
+  return !!(part.fallbackImageUrl || part.fallback_image_url || part.video_url?.fallbackImageUrl);
+}
+
+function normalizePartForLmStudio(part) {
+  if (!isVideoPartWithFallback(part)) return part;
+  const fallback = part.fallbackImageUrl || part.fallback_image_url || part.video_url?.fallbackImageUrl;
+  return { type: 'image_url', image_url: { url: fallback } };
+}
+
+function normalizeMessagesForLmStudio(messages = []) {
+  return (messages || []).map(msg => {
+    if (!msg || !Array.isArray(msg.content)) return msg;
+    return { ...msg, content: msg.content.map(normalizePartForLmStudio) };
+  });
+}
+
 function getImagePartUrl(part) {
   if (!isImagePart(part)) return '';
   return typeof part.image_url === 'string' ? part.image_url : part.image_url?.url;
@@ -91,14 +109,14 @@ function adaptContentForLmStudioVision(content) {
 }
 
 function adaptMessagesForLmStudioVision(messages = []) {
-  return messages.map((msg) => ({
+  return normalizeMessagesForLmStudio(messages).map((msg) => ({
     ...msg,
     content: adaptContentForLmStudioVision(msg.content),
   }));
 }
 
 function hasImageContent(messages = []) {
-  return messages.some((msg) =>
+  return normalizeMessagesForLmStudio(messages).some((msg) =>
     Array.isArray(msg?.content) && msg.content.some(isImagePart)
   );
 }
@@ -119,7 +137,7 @@ function nativeChatBodyFromMessages(modelId, messages = [], { stream = false } =
   const systemParts = [];
   const input = [];
 
-  for (const msg of messages) {
+  for (const msg of normalizeMessagesForLmStudio(messages)) {
     if (msg?.role === 'system') {
       if (typeof msg.content === 'string') systemParts.push(msg.content);
       if (Array.isArray(msg.content)) {
@@ -502,7 +520,7 @@ function formatModelName(id) {
  * Uses an inactivity timeout for streaming (resets on each chunk)
  * so long-running generations aren't cut off prematurely.
  */
-export async function streamChat({ provider, modelId, systemPrompt, userPrompt, onChunk, appTitle, params, onStats, telemetry }) {
+export async function streamChat({ provider, modelId, systemPrompt, userPrompt, onChunk, onReasoning, appTitle, params, onStats, signal, telemetry }) {
   const baseUrl = normalizeBaseUrl(provider.baseUrl);
   const stats = createRunStats(undefined, telemetry);
   // Non-streaming generations (completeChat → suggestImprovements, etc.) are a
@@ -524,6 +542,21 @@ export async function streamChat({ provider, modelId, systemPrompt, userPrompt, 
   // For non-streaming, use a simple absolute timeout.
   const controller = new AbortController();
   let inactivityTimer = null;
+  let externalAbortHandler = null;
+
+  function cleanupSignal() {
+    clearTimeout(inactivityTimer);
+    if (signal && externalAbortHandler) {
+      signal.removeEventListener('abort', externalAbortHandler);
+      externalAbortHandler = null;
+    }
+  }
+
+  if (signal) {
+    if (signal.aborted) controller.abort(signal.reason);
+    externalAbortHandler = () => controller.abort(signal.reason);
+    signal.addEventListener('abort', externalAbortHandler, { once: true });
+  }
 
   function resetInactivityTimer() {
     if (inactivityTimer) clearTimeout(inactivityTimer);
@@ -557,15 +590,16 @@ export async function streamChat({ provider, modelId, systemPrompt, userPrompt, 
       signal: controller.signal,
     });
   } catch (e) {
-    clearTimeout(inactivityTimer);
+    cleanupSignal();
     if (e.name === 'AbortError' || e.name === 'TimeoutError') {
+      if (signal?.aborted) throw new DOMException('Request aborted by caller', 'AbortError');
       throw new Error(`LM Studio ${provider.name}: Connection timed out`);
     }
     throw e;
   }
 
   if (!res.ok) {
-    clearTimeout(inactivityTimer);
+    cleanupSignal();
     let errMsg;
     try {
       const err = await res.json();
@@ -582,6 +616,7 @@ export async function streamChat({ provider, modelId, systemPrompt, userPrompt, 
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let full = '';
+    let reasoningFull = '';
     let buffer = '';
 
     try {
@@ -598,19 +633,26 @@ export async function streamChat({ provider, modelId, systemPrompt, userPrompt, 
 
         for (const line of lines) {
           const trimmed = line.trim();
-          if (!trimmed || !trimmed.startsWith('data: ')) continue;
-          const data = trimmed.slice(6);
+          if (!trimmed || !trimmed.startsWith('data:')) continue;
+          const data = trimmed.slice(5).trim();
           if (data === '[DONE]') break;
-          let delta, parsed;
+          let delta, reasoningDelta, parsed;
           try {
             parsed = JSON.parse(data);
             delta = parsed.choices?.[0]?.delta?.content;
+            reasoningDelta = parsed.choices?.[0]?.delta?.reasoning_content
+              || parsed.choices?.[0]?.delta?.reasoning
+              || '';
           } catch { continue; /* skip malformed chunks */ }
 
           // Thinking tokens arrive on their own field and are deliberately kept
-          // out of `full` — callers want the answer, not the monologue. We only
-          // record that (and how much) the model thought.
-          if (parsed.choices?.[0]?.delta?.reasoning_content) stats.markReasoning();
+          // out of `full` — callers want the answer, not the monologue. We still
+          // record and stream them to `onReasoning` for live thinking UIs.
+          if (reasoningDelta) {
+            stats.markReasoning(reasoningDelta);
+            reasoningFull += reasoningDelta;
+            onReasoning?.(reasoningFull);
+          }
           if (parsed.choices?.[0]?.finish_reason) stats.setFinishReason(parsed.choices[0].finish_reason);
           // The final chunk (stream_options.include_usage) carries token counts.
           if (parsed.usage) stats.setUsage(parsed.usage);
@@ -624,8 +666,8 @@ export async function streamChat({ provider, modelId, systemPrompt, userPrompt, 
         }
       }
     } catch (e) {
-      clearTimeout(inactivityTimer);
       if (e.name === 'AbortError' || e.name === 'TimeoutError') {
+        if (signal?.aborted) throw new DOMException('Request aborted by caller', 'AbortError');
         // If we already have partial content, return what we have with a warning
         if (full.length > 0) {
           console.warn(`LM Studio stream timed out after receiving ${full.length} chars, returning partial result`);
@@ -635,19 +677,24 @@ export async function streamChat({ provider, modelId, systemPrompt, userPrompt, 
       }
       throw e;
     } finally {
-      clearTimeout(inactivityTimer);
+      cleanupSignal();
     }
-    clearTimeout(inactivityTimer);
     onStats?.(stats.finish());
     return full;
   }
 
   // Non-streaming response
-  clearTimeout(inactivityTimer);
+  cleanupSignal();
   const data = await res.json();
   const content = data.choices?.[0]?.message?.content || '';
-  if (onStats || telemetry) {
-    if (data.choices?.[0]?.message?.reasoning_content) stats.markReasoning();
+  const reasoningMsg = data.choices?.[0]?.message?.reasoning_content
+    || data.choices?.[0]?.message?.reasoning
+    || '';
+  if (onStats || telemetry || onReasoning) {
+    if (reasoningMsg) {
+      stats.markReasoning(reasoningMsg);
+      onReasoning?.(reasoningMsg);
+    }
     stats.setFinishReason(data.choices?.[0]?.finish_reason);
     stats.setUsage(data.usage);
     onStats?.(stats.finish());
@@ -858,7 +905,7 @@ export async function streamChatCompletion({ provider, modelId, messages, tools,
         if (choice.finish_reason) { finishReason = choice.finish_reason; stats.setFinishReason(finishReason); }
         const delta = choice.delta || {};
         const reasoningDelta = delta.reasoning_content || delta.reasoning || '';
-        if (reasoningDelta) stats.markReasoning();
+        if (reasoningDelta) stats.markReasoning(reasoningDelta);
         if (delta.content) {
           stats.markFirstToken();
           full += delta.content;

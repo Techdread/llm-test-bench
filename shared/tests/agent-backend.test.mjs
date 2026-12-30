@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   budgetsForBridge,
+  fallbackAgentEfforts,
   getAgentModelEffort,
   groupAgentModelOptions,
   isAgentRunsPayload,
   resolveAgentModelSelection,
   saveAgentModelEffort,
+  supplementClaudeModelOptions,
 } from '../services/agent-backend.js';
 
 const preferenceStore = new Map();
@@ -102,9 +104,60 @@ test('reasoning effort preferences are stored independently per CLI model', () =
   preferenceStore.clear();
   assert.equal(saveAgentModelEffort('codex', 'gpt-5.6-sol', 'ultra'), true);
   assert.equal(saveAgentModelEffort('codex', 'gpt-5.6-luna', 'max'), true);
+  assert.equal(saveAgentModelEffort('claude-code', '', 'max'), true);
   assert.equal(getAgentModelEffort('codex', 'gpt-5.6-sol'), 'ultra');
   assert.equal(getAgentModelEffort('codex', 'gpt-5.6-luna'), 'max');
+  assert.equal(getAgentModelEffort('claude-code', ''), 'max');
   assert.equal(saveAgentModelEffort('codex', 'gpt-5.6-sol', 'bogus'), false);
+});
+
+test('Claude Code CLI exposes low..max strength options on CLI default, custom models, and legacy bridge responses (except Haiku 4.5)', () => {
+  const claudeChoices = groupAgentModelOptions([
+    { id: 'opus', label: 'opus', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'high' },
+    { id: 'claude-haiku-4-5', label: 'claude-haiku-4-5' },
+  ]);
+
+  // CLI default ('') gets Claude's 5 effort levels defaulting to high
+  assert.deepEqual(
+    resolveAgentModelSelection('', '', claudeChoices, 'claude-code'),
+    { modelId: '', effort: 'high', supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  );
+
+  // Newer/custom model not yet in serve.py static list (e.g. claude-opus-5-6) gets Claude's 5 levels
+  assert.deepEqual(
+    resolveAgentModelSelection('claude-opus-5-6', 'xhigh', claudeChoices, 'claude-code'),
+    { modelId: 'claude-opus-5-6', effort: 'xhigh', supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  );
+
+  // Legacy bridge rows without per-model `efforts` still get Claude's 5 levels
+  const legacyChoices = groupAgentModelOptions([{ id: 'sonnet', label: 'sonnet' }]);
+  assert.deepEqual(
+    resolveAgentModelSelection('sonnet', 'low', legacyChoices, 'claude-code'),
+    { modelId: 'sonnet', effort: 'low', supportedEfforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  );
+
+  // Haiku 4.5 has no effort control
+  assert.deepEqual(
+    resolveAgentModelSelection('claude-haiku-4-5', 'high', claudeChoices, 'claude-code').supportedEfforts,
+    [],
+  );
+
+  // Agents without effort control stay empty
+  assert.deepEqual(fallbackAgentEfforts('grok', 'grok-4.6').efforts, []);
+  assert.deepEqual(
+    resolveAgentModelSelection('', '', [], 'codex').supportedEfforts,
+    ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+  );
+
+  // Older serve.py catalogue (has claude-opus-5-5 without 5.6) is supplemented client-side
+  const sup = supplementClaudeModelOptions([
+    { id: 'opus', label: 'opus', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'high' },
+    { id: 'claude-opus-5-5', label: 'claude-opus-5-5', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], defaultEffort: 'high' },
+  ]);
+  assert.deepEqual(sup.map(x => x.id), ['opus', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-opus-5-5']);
+  assert.deepEqual(sup[1].efforts, ['low', 'medium', 'high', 'xhigh', 'max']);
+  // Small mocked lists without claude-opus-5-5 stay untouched
+  assert.deepEqual(supplementClaudeModelOptions([{ id: 'opus', label: 'opus' }]).map(x => x.id), ['opus']);
 });
 
 // ── Bridge feature negotiation ──

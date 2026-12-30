@@ -20,6 +20,8 @@ import {
 } from './runStore.js';
 import { promptGameSlug } from './library.js';
 import { normalizeBudgets } from './budgets.js';
+import { runCoversOptions } from './buildOptions.js';
+import { questCheckMode } from './questCheck.js';
 import {
   provisionProjectLibraries, withProjectLibraryBudget,
 } from './projectLibraries.js';
@@ -135,6 +137,7 @@ export async function buildBatchGame({
       : runAgentFn;
     const agentResult = await runCliBatchGeneration({
       agentId, agentModel,
+      ...(executor.agentEffort ? { agentEffort: executor.agentEffort } : {}),
       prompt: forge.externalAgentTask(game),
       projectDir, projectHandle: run.projectHandle,
       budgets: runBudgets, abortSignal,
@@ -224,7 +227,7 @@ export async function buildBatchGame({
     report = await forge.validate({
       projectHandle: run.projectHandle, projectDir,
       stack: game.targetStack || 'web', budgets: runBudgets,
-      libraries: game.libraries, stopReason,
+      libraries: game.libraries, stopReason, questMode: questCheckMode(game),
     });
   } catch (validationError) {
     report = {
@@ -319,7 +322,8 @@ export async function runBatchRecord({
     const index = nextItemIndex(record);
     if (index < 0) { completeBatch(record, now()); await save(); break; }
     const item = record.items[index];
-    const game = item.game;
+    // The batch's add-ons ride with the brief; the saved snapshot stays as it was.
+    const game = options.buildOptions ? { ...item.game, buildOptions: options.buildOptions } : item.game;
     const previous = lastAttempt(item);
 
     // An interrupted CLI run whose process the bridge still knows: re-attach.
@@ -341,6 +345,7 @@ export async function runBatchRecord({
       try {
         const runs = await listRunsFn(item.gameSlug);
         const done = runs.find(r => matchesBatchExecution(r.meta, identity)
+          && runCoversOptions(r.meta, game)
           && ['passed', 'warned'].includes(r.meta?.status));
         if (done) {
           markSkipped(record, index, { runId: done.runId, now: now() });

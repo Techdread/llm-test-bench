@@ -6,11 +6,17 @@ import { libraryBriefing, normalizeLibraryIds } from '../services/projectLibrari
 import { assertDomainAdapter, DOMAIN_ADAPTER_CONTRACT_VERSION } from './contract.js';
 import { GF_HEADER } from '../../shared/forge/services/cgame/gfApi.js';
 import {
-  normalizeBuildOptions, cRuntimeFor, buildOptionsRecord,
+  normalizeBuildOptions, cRuntimeFor,
 } from '../../shared/forge/services/cgame/emgame/options.js';
 import {
   cEmscriptenRules, cManifestLine, levelEditorRequirement, LEVEL_EDITOR_WATCH_FOR, soundRequirement, SOUND_WATCH_FOR,
 } from '../../shared/forge/services/cgame/emgame/prompts.js';
+import { effectiveOptions, gameOptionsRecord } from '../services/buildOptions.js';
+import {
+  GAMEPAD_REQUIREMENT, GAMEPAD_WATCH_FOR, QUEST_REQUIREMENT, QUEST_WATCH_FOR,
+} from '../services/controlRequirements.js';
+import { PLAYTEST_HOOK_REQUIREMENT, PLAYTEST_HOOK_WATCH_FOR } from '../../shared/forge/services/playtestContract.js';
+import { buildVisualReferenceGuideBlock } from '../services/referenceCatalogue.js';
 
 const WEB_SYSTEM_PROMPT = `You are an expert game engineer building a COMPLETE, PLAYABLE game as a multi-file web project inside a sandbox directory. You author the project entirely through tool calls.
 
@@ -141,15 +147,22 @@ const GAME_CAPABILITY_POLICIES = Object.freeze({
 
 const isCStack = task => String(task?.targetStack || '').toLowerCase() === 'c';
 
-function gameBuildTask(task) {
+function gameBuildTask(task, { backend = 'model' } = {}) {
   const libraries = normalizeLibraryIds(task.libraries);
-  const options = normalizeBuildOptions(task.buildOptions);
-  // The level editor is a build option, not part of the frozen brief: the
-  // brief text stays as published and the requirement rides alongside it.
+  const options = effectiveOptions(task);
+  // The level editor and the rest are build options, not part of the frozen brief: the
+  // brief text stays as published and the requirements ride alongside it.
   const watchFor = [task.watchFor || 'Make it genuinely playable.', options.levelEditor ? LEVEL_EDITOR_WATCH_FOR : '',
-    options.sound ? SOUND_WATCH_FOR : ''].filter(Boolean).join(' ');
+    options.sound ? SOUND_WATCH_FOR : '', options.gamepad ? GAMEPAD_WATCH_FOR : '', options.quest ? QUEST_WATCH_FOR : '',
+    task.playtestHook && !isCStack(task) ? PLAYTEST_HOOK_WATCH_FOR : ''].filter(Boolean).join(' ');
   const editor = (options.levelEditor ? `\n\n${levelEditorRequirement(task.targetStack || 'web')}` : '')
-    + (options.sound ? `\n\n${soundRequirement(task.targetStack || 'web')}` : '');
+    + (options.sound ? `\n\n${soundRequirement(task.targetStack || 'web')}` : '')
+    + (options.gamepad ? `\n\n${GAMEPAD_REQUIREMENT}` : '')
+    + (options.quest ? `\n\n${QUEST_REQUIREMENT}` : '')
+    + (task.playtestHook && !isCStack(task) ? `\n\n${PLAYTEST_HOOK_REQUIREMENT}` : '');
+  const visualGuide = Array.isArray(task.referenceGuides) && task.referenceGuides.length
+    ? `\n\n${buildVisualReferenceGuideBlock(task.referenceGuides, { backend })}`
+    : '';
   // The published C briefs say "through <gf.h>"; a build with another graphics
   // API says plainly that the choice replaces it for this run.
   const cLibraries = isCStack(task) && usesEmscripten(task)
@@ -157,7 +170,7 @@ function gameBuildTask(task) {
       options.graphics !== 'gf' ? ' This build uses that graphics API INSTEAD of <gf.h>: wherever the brief mentions <gf.h>, gf_present, gf_text or its framebuffer, use the equivalent from your instructions. Everything else in the brief (mechanics, levels in data files, controls) stands.' : ''}${
       options.ui !== 'none' ? ' Use the UI library for the menus, HUD, settings and (if any) editor panels, not just one button.' : ''}`
     : '';
-  return `${task.prompt}${editor}${cLibraries}\n\n[Acceptance / watch for] ${watchFor}${
+  return `${task.prompt}${editor}${visualGuide}${cLibraries}\n\n[Acceptance / watch for] ${watchFor}${
     libraries.length
       ? `\n\nProvisioned project libraries: ${libraries.join(', ')}. They already exist in the project; use the exact paths in your instructions.`
       : ''
@@ -218,12 +231,13 @@ export const GAME_ADAPTER = assertDomainAdapter({
       watchFor: task.watchFor || '',
       targetStack: task.targetStack || 'web',
       libraries: normalizeLibraryIds(task.libraries),
-      buildOptions: buildOptionsRecord(task.buildOptions, task.targetStack || 'web'),
+      buildOptions: gameOptionsRecord(task),
       tags: [...(task.tags || [])],
       category: task.category || 'uncategorized',
       subcategory: task.subcategory || '',
       collections: [...(task.collections || [])],
       authoring: task.authoring ? { ...task.authoring } : { source: 'human' },
+      ...(task.basedOn ? { basedOn: task.basedOn } : {}),
     };
   },
   metadataForTask(task, { artifactSlug }) {
@@ -234,7 +248,7 @@ export const GAME_ADAPTER = assertDomainAdapter({
       era: task.era || '',
       targetStack: task.targetStack || 'web',
       libraries: normalizeLibraryIds(task.libraries),
-      buildOptions: buildOptionsRecord(task.buildOptions, task.targetStack || 'web'),
+      buildOptions: gameOptionsRecord(task),
       category: task.category || 'uncategorized',
       subcategory: task.subcategory || '',
       collections: [...(task.collections || [])],
@@ -245,6 +259,10 @@ export const GAME_ADAPTER = assertDomainAdapter({
       } : {}),
       promptVersion: task.promptVersion || 1,
       watchFor: task.watchFor || '',
+      ...(task.basedOn ? { basedOn: task.basedOn } : {}),
+      ...(Array.isArray(task.referenceGuides) && task.referenceGuides.length
+        ? { referenceImages: task.referenceGuides.map(ref => ({ ...ref })) }
+        : {}),
       // Denormalised from the prompt's derivation so the Matrix can place a run
       // in its (game, lane) cell without reopening the prompt library — which a
       // run must survive without anyway, since prompts can be hidden or edited
@@ -268,7 +286,7 @@ export const GAME_ADAPTER = assertDomainAdapter({
       : normalizeLibraryIds(task.libraries).length
         ? 'The current directory contains only the forge-provisioned library files described below; everything else is yours to write.'
         : 'The current directory is empty.';
-    return `${directoryState} ${stackLine} Work only inside the current directory.\n\n${gameBuildTask(task)}${revisionTask ? `\n\n${revisionTask}` : ''}`;
+    return `${directoryState} ${stackLine} Work only inside the current directory.\n\n${gameBuildTask(task, { backend: 'agent' })}${revisionTask ? `\n\n${revisionTask}` : ''}`;
   },
   capabilitiesForTask(task, { imageAssets = false, revision = false } = {}) {
     return [

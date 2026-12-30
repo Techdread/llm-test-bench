@@ -1,6 +1,7 @@
 import { html } from 'htm/preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { suggestImprovements } from '../services/improvements.js';
+import { ReferenceGuideStrip } from './ReferenceCataloguePanel.js';
 
 const COPY = {
   fork: {
@@ -40,9 +41,14 @@ const COPY = {
   },
 };
 
-export function IterationDialog({ kind, sources, validation, onSubmit, onClose, suggestionOptions, submitLabel }) {
+export function IterationDialog({
+  kind, sources, validation, onSubmit, onClose, suggestionOptions, submitLabel,
+  game = null, hasRoot = false, selectedRefIds = [], onSelectedRefIds = null,
+  refVersion = 0, onRefsChanged = null, modelSupportsImage = true,
+}) {
   const copy = COPY[kind] || COPY.improve;
   const [instruction, setInstruction] = useState('');
+  const [localRefIds, setLocalRefIds] = useState(() => [...(selectedRefIds || [])]);
   const [busy, setBusy] = useState(false);
   const [partial, setPartial] = useState('');
   const [error, setError] = useState('');
@@ -99,6 +105,18 @@ export function IterationDialog({ kind, sources, validation, onSubmit, onClose, 
           <textarea rows="8" autofocus value=${instruction} placeholder=${copy.placeholder} disabled=${busy}
             onInput=${event => setInstruction(event.target.value)}></textarea>
         </label>
+        ${kind === 'improve' && game && hasRoot && html`
+          <${ReferenceGuideStrip}
+            game=${game}
+            hasRoot=${hasRoot}
+            disabled=${busy}
+            selectedIds=${localRefIds}
+            onChangeSelectedIds=${next => { setLocalRefIds(next); onSelectedRefIds?.(next); }}
+            refVersion=${refVersion}
+            onRefsChanged=${onRefsChanged}
+            modelSupportsImage=${modelSupportsImage}
+            compact=${true}
+          />`}
         <div class="gf-modal-actions">
           <button class="gf-btn" onClick=${close}>Cancel</button>
           <button class="gf-btn gf-primary"
@@ -108,7 +126,7 @@ export function IterationDialog({ kind, sources, validation, onSubmit, onClose, 
                 setError('Select a model in the toolbar before applying improvements.');
                 return;
               }
-              onSubmit(instruction.trim());
+              onSubmit(instruction.trim(), kind === 'improve' ? localRefIds : undefined);
             }}>
             <i class="fas fa-code-branch"></i> ${submitLabel || `Prepare ${kind === 'fork' ? 'fork' : 'new attempt'}`}
           </button>

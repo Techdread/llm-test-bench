@@ -5,8 +5,9 @@
 
 import { ensureAppNamespace } from '../../shared/services/data-root-manager.js';
 import { normalizeLibraryIds } from './projectLibraries.js';
-import { normalizePromptTaxonomy } from './promptCategories.js';
+import { normalizePromptTaxonomy, promptPlatform, storedPromptTaxonomy } from './promptCategories.js';
 import { slugify } from './runStore.js';
+import { checkGameDesigns } from './gameDesignImport.js';
 
 const USER_KEY = 'game-forge-v2-user-prompts';
 const DELETED_KEY = 'game-forge-v2-deleted-seeds';
@@ -77,7 +78,7 @@ function legacyDocument() {
         targetStack: prompt.targetStack || 'web',
         libraries: normalizeLibraryIds(prompt.libraries),
         tags: normalizeTags(prompt.tags),
-        ...normalizePromptTaxonomy(prompt),
+        ...storedPromptTaxonomy(prompt),
         watchFor: prompt.watchFor || '',
         authoring: prompt.authoring && typeof prompt.authoring === 'object'
           ? { ...prompt.authoring }
@@ -110,7 +111,8 @@ export function normalizePromptLibraryDocument(value) {
         targetStack: String(version.targetStack || 'web'),
         libraries: normalizeLibraryIds(version.libraries),
         tags: normalizeTags(version.tags),
-        ...normalizePromptTaxonomy(version),
+        // As stored: old genres are translated when read, never rewritten here.
+        ...storedPromptTaxonomy(version),
         watchFor: String(version.watchFor || ''),
         authoring: version.authoring && typeof version.authoring === 'object'
           ? { ...version.authoring }
@@ -191,11 +193,20 @@ async function saveDocument(document, storage) {
   return normalized;
 }
 
-function currentPrompt(record) {
+/**
+ * A saved prompt as the app shows it. The built-in game it edits (or is a
+ * variant of) supplies the genre when the saved one is from the old list, and
+ * the current title when the user never changed the old one.
+ */
+export function currentPrompt(record, seeds = []) {
   const version = record.versions.find(item => item.version === record.currentVersion) || record.versions.at(-1);
+  const own = seeds.find(seed => seed.id === record.id);
+  const builtIn = own || seeds.find(seed => seed.id === version.derivation?.parentPromptId);
   return {
     id: record.id,
     ...version,
+    ...normalizePromptTaxonomy(version, builtIn),
+    ...(own?.formerTitles?.includes(version.title) ? { title: own.title, formerTitles: own.formerTitles } : {}),
     promptVersion: version.version,
     source: 'user',
   };
@@ -208,7 +219,7 @@ export async function getAllPrompts() {
   // curated text as version 1 plus the author's edits on top — so the seed must
   // not also render, or an edited prompt would appear twice.
   const adopted = new Set(library.document.prompts.map(record => record.id));
-  const user = library.document.prompts.filter(record => !record.hidden).map(currentPrompt);
+  const user = library.document.prompts.filter(record => !record.hidden).map(record => currentPrompt(record, seeds));
   return [
     ...seeds.filter(seed => !hiddenSeeds.has(seed.id) && !adopted.has(seed.id)),
     ...user,
@@ -414,7 +425,7 @@ export async function updateUserPrompt(id, changes) {
   const library = await loadPromptLibrary();
   const record = library.document.prompts.find(item => item.id === id);
   if (!record) throw new Error(`Unknown custom prompt: ${id}`);
-  const current = currentPrompt(record);
+  const current = currentPrompt(record, await loadSeeds().catch(() => []));
   const versionNumber = Math.max(...record.versions.map(version => version.version)) + 1;
   const next = {
     version: versionNumber,
@@ -457,7 +468,7 @@ export async function listHiddenPrompts() {
   return [
     ...library.document.prompts
       .filter(record => record.hidden)
-      .map(record => ({ ...currentPrompt(record), hiddenKind: 'user' })),
+      .map(record => ({ ...currentPrompt(record, seeds), hiddenKind: 'user' })),
     ...seeds
       .filter(seed => hiddenSeeds.has(seed.id) && !adopted.has(seed.id))
       .map(seed => ({ ...seed, hiddenKind: 'seed' })),
@@ -517,6 +528,33 @@ export async function importPromptLibrary(payload) {
   return getAllPrompts();
 }
 
+/**
+ * Add game designs written in the simple format (GAME-DESIGN-GUIDE.md).
+ *
+ * Only ever adds: a title already in the library is reported, never replaced,
+ * and every id is new, so no built-in game or saved prompt can be covered up.
+ */
+export async function importGameDesigns(payload) {
+  const library = await loadPromptLibrary();
+  const [visible, hidden] = [await getAllPrompts(), await listHiddenPrompts()];
+  const { designs, problems } = checkGameDesigns(payload, [...visible, ...hidden]);
+  // Compared as run folders, whose names are cut short.
+  const used = new Set([...visible, ...hidden, ...library.document.prompts].map(item => slugify(item.id)));
+  const createdAt = new Date().toISOString();
+  for (const design of designs) {
+    const base = slugify(`user-${design.title}`).slice(0, 40).replace(/-+$/, '');
+    let id = base;
+    for (let n = 2; used.has(slugify(id)); n++) id = `${base}-${n}`;
+    used.add(slugify(id));
+    library.document.prompts.push({
+      id, currentVersion: 1, hidden: false, createdAt, updatedAt: createdAt,
+      versions: [{ version: 1, createdAt, ...design, derivation: null }],
+    });
+  }
+  if (designs.length) await saveDocument(library.document, library.storage);
+  return { added: designs.map(design => design.title), problems };
+}
+
 export function downloadPromptLibrary(payload, filename = 'game-forge-prompt-library.json') {
   const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
   const anchor = document.createElement('a');
@@ -533,8 +571,8 @@ export function allTags(prompts) {
 }
 
 export function filterPrompts(prompts, {
-  query = '', tag = null, era = null, category = null, collection = null, stack = null,
-  library = null, kind = null,
+  query = '', tag = null, era = null, category = null, subcategory = null, platform = null,
+  collection = null, stack = null, library = null, kind = null,
 } = {}) {
   const normalizedQuery = query.trim().toLowerCase();
   const normalizedTag = tag ? String(tag).trim().toLowerCase() : null;
@@ -547,10 +585,12 @@ export function filterPrompts(prompts, {
     if (normalizedTag && !normalizeTags(prompt.tags).includes(normalizedTag)) return false;
     if (era && prompt.era !== era) return false;
     if (category && prompt.category !== category) return false;
+    if (subcategory && prompt.subcategory !== subcategory) return false;
+    if (platform && promptPlatform(prompt) !== platform) return false;
     if (collection && !(prompt.collections || []).includes(collection)) return false;
     if (stack && String(prompt.targetStack || 'web').toLowerCase() !== stack) return false;
     if (!normalizedQuery) return true;
-    return `${prompt.title} ${prompt.prompt} ${(prompt.tags || []).join(' ')} ${prompt.era} ${prompt.category || ''} ${prompt.subcategory || ''} ${(prompt.collections || []).join(' ')}`
+    return `${prompt.title} ${(prompt.formerTitles || []).join(' ')} ${prompt.prompt} ${(prompt.tags || []).join(' ')} ${prompt.era} ${prompt.category || ''} ${prompt.subcategory || ''} ${(prompt.collections || []).join(' ')}`
       .toLowerCase().includes(normalizedQuery);
   });
 }

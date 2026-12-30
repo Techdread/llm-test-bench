@@ -42,12 +42,17 @@ export function ExecutorModelSelector({
 
   useEffect(() => {
     let live = true;
-    isAgentBridgeReachable().then(async (reachable) => {
+    isAgentBridgeReachable().then((reachable) => {
       if (!live) return;
       setBridgeReachable(reachable);
       if (!reachable) return;
-      const entries = await Promise.all(AGENTS.map(async agent => [agent.id, await listAgentModelOptions(agent.id)]));
-      if (live) setAgentModels(Object.fromEntries(entries));
+      // Populate each CLI agent as soon as it answers so fast catalogues
+      // (Claude Code, Codex) are never blocked behind slower CLIs.
+      for (const agent of AGENTS) {
+        listAgentModelOptions(agent.id).then((options) => {
+          if (live) setAgentModels(prev => ({ ...prev, [agent.id]: options }));
+        });
+      }
     });
     return () => { live = false; };
   }, []);
@@ -70,6 +75,7 @@ export function ExecutorModelSelector({
     agentModelId,
     getAgentModelEffort(agentId, agentModelId),
     choices,
+    agentId,
   );
   const selectedModelId = backend === 'agent' ? (agentSelection.modelId || CLI_DEFAULT_MODEL) : modelId;
 
@@ -91,6 +97,7 @@ export function ExecutorModelSelector({
         disabled=${disabled || allModels.length === 0}
         loading=${loading && backend !== 'agent'}
         onSettingsClick=${onSettingsClick}
+        showAgentEffort=${false}
       />
       ${backend === 'agent' && html`
         <${AgentEffortSelect}

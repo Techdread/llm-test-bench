@@ -8,6 +8,7 @@ import * as library from './library.js';
 import * as openrouter from './openrouter.js';
 import { runHtmlSandbox } from './sandboxRunner.js';
 import { auditHtml, healHtml, repairAgainstAudit } from './refine.js';
+import { normalizeParams, paramsSignature } from '../../shared/services/gen-params.js';
 
 export function stripCodeFences(text) {
   let s = text;
@@ -15,6 +16,11 @@ export function stripCodeFences(text) {
   s = s.replace(/^\s*```(?:html)?\s*\n?/, '');
   s = s.replace(/\n?```\s*$/, '');
   return s;
+}
+
+function mergeTargetParams(targetParams, jobParams) {
+  const merged = normalizeParams({ ...(targetParams || {}), ...(jobParams || {}) });
+  return Object.keys(merged).length ? merged : undefined;
 }
 
 /**
@@ -30,8 +36,9 @@ export function createBatchDeps({ rootHandle, generations, abortRef, targetOf, b
   return {
     beginRun: () => { abortRef.current = new AbortController(); },
     abortInFlight: () => abortRef.current.abort(),
-    generate: async (promptText, { model: mdl, promptItem, checklist, onChunk, onStats } = {}) => {
+    generate: async (promptText, { model: mdl, promptItem, checklist, params, onChunk, onReasoning, onStats, onAgentEvent, onAgentLive } = {}) => {
       const target = targetOf(mdl);
+      const mergedParams = mergeTargetParams(target.params, params);
       let finalHtml = '';
       const generationPrompt = checklist ? [
         `ORIGINAL PROMPT:\n${promptText}`,
@@ -42,30 +49,38 @@ export function createBatchDeps({ rootHandle, generations, abortRef, targetOf, b
       await openrouter.generateHtml(generationPrompt, target.providerId, target.modelId, (partial) => {
         finalHtml = stripCodeFences(partial);
         onChunk?.(finalHtml);
-      }, onStats, target.params, { signal: abortRef.current.signal });
+      }, onStats, mergedParams, { signal: abortRef.current.signal, onReasoning, onAgentEvent, onAgentLive });
       return finalHtml;
     },
     runSandbox: (h) => runHtmlSandbox(h),
-    heal: ({ model: mdl, prompt, html: htmlDoc, errors, onChunk, onStats }) => {
+    heal: ({ model: mdl, prompt, html: htmlDoc, errors, params, onChunk, onReasoning, onStats, onAgentEvent, onAgentLive }) => {
       const target = targetOf(mdl);
-      return healHtml({ ...target, prompt, html: htmlDoc, errors, onChunk, onStats, signal: abortRef.current.signal });
+      const mergedParams = mergeTargetParams(target.params, params);
+      return healHtml({
+        ...target, params: mergedParams, prompt, html: htmlDoc, errors,
+        onChunk, onReasoning, onStats, onAgentEvent, onAgentLive, signal: abortRef.current.signal,
+      });
     },
-    audit: ({ model: mdl, promptItem, checklist, html: htmlDoc, sandbox, onStats }) => {
+    audit: ({ model: mdl, promptItem, checklist, html: htmlDoc, sandbox, params, onStats }) => {
       const target = targetOf(mdl);
+      const mergedParams = mergeTargetParams(target.params, params);
       return auditHtml({
-        ...target, prompt: promptItem.prompt, notes: promptItem.notes || '', checklist, html: htmlDoc, sandbox, onStats,
+        ...target, params: mergedParams, prompt: promptItem.prompt, notes: promptItem.notes || '', checklist, html: htmlDoc, sandbox, onStats,
         signal: abortRef.current.signal,
       });
     },
-    repair: ({ model: mdl, promptItem, html: htmlDoc, sandbox, failedChecks, repairTasks, onChunk, onStats }) => {
+    repair: ({ model: mdl, promptItem, html: htmlDoc, sandbox, failedChecks, repairTasks, params, onChunk, onReasoning, onStats, onAgentEvent, onAgentLive }) => {
       const target = targetOf(mdl);
+      const mergedParams = mergeTargetParams(target.params, params);
       return repairAgainstAudit({
-        ...target, prompt: promptItem.prompt, html: htmlDoc, sandbox, failedChecks, repairTasks, onChunk, onStats,
-        signal: abortRef.current.signal,
+        ...target, params: mergedParams, prompt: promptItem.prompt, html: htmlDoc, sandbox, failedChecks, repairTasks,
+        onChunk, onReasoning, onStats, onAgentEvent, onAgentLive, signal: abortRef.current.signal,
       });
     },
     load: (id) => meta.loadGeneration(rootHandle, id),
-    save: async ({ prompt, promptText, response, model: mdl, tags, kind, healAttempts, verification, derivedFrom }) => {
+    save: async ({ prompt, promptText, response, model: mdl, tags, kind, healAttempts, verification, derivedFrom, params, stats, thinking }) => {
+      const target = targetOf(mdl);
+      const mergedParams = mergeTargetParams(target?.params, params);
       const derivedTitle = prompt.title
         || (promptText.split('\n').find(l => l.trim()) || 'untitled').trim().slice(0, 60);
       const folder = library.slugify(derivedTitle);
@@ -76,11 +91,21 @@ export function createBatchDeps({ rootHandle, generations, abortRef, targetOf, b
           : kind === 'verified-original'
             ? 'Verified generation original'
         : 'Batch generated';
+      const promptTokens = stats?.promptTokens != null && Number.isFinite(Number(stats.promptTokens))
+        ? Math.round(Number(stats.promptTokens)) : 0;
+      const responseTokens = (stats?.completionTokens ?? stats?.responseTokens) != null
+        && Number.isFinite(Number(stats.completionTokens ?? stats.responseTokens))
+        ? Math.round(Number(stats.completionTokens ?? stats.responseTokens)) : 0;
       const metadata = {
         ...meta.createMetadata(mdl.label || mdl.modelId || 'unknown', launch?.launchedBy === 'api' ? [...(tags || []), 'batch-api'] : tags, note),
+        promptTokens,
+        responseTokens,
         modelId: mdl.modelId,
         providerId: mdl.providerId,
         aiGenerated: true,
+        genParams: mergedParams || null,
+        paramsLabel: mergedParams ? paramsSignature(mergedParams) : null,
+        genStats: stats || null,
         batch: {
           // A multi-model batch gives each model its own run (lane) id and ties
           // them with groupId; a one-model batch has neither and uses the dialog's id.
@@ -96,7 +121,7 @@ export function createBatchDeps({ rootHandle, generations, abortRef, targetOf, b
           verification: { ...verification, runId: verification.runId || mdl.batchRunId || batchId() },
         } : {}),
       };
-      return meta.saveGeneration(rootHandle, folder, promptText, response, metadata);
+      return meta.saveGeneration(rootHandle, folder, promptText, response, metadata, { thinking });
     },
     hasExistingForModel: (prompt, mdl) => {
       const slug = library.slugify(prompt.title || '');

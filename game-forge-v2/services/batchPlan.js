@@ -47,6 +47,10 @@ export const DEFAULT_BATCH_OPTIONS = Object.freeze({
   // Resume by itself when a limit lifts (its reset time, or a probe backoff
   // when the limit did not say). Off by default: the user resumes.
   autoResume: false,
+  // Add-ons every game in the batch is asked for (services/buildOptions.js):
+  // { levelEditor, sound, gamepad, quest }. null = the briefs as written,
+  // which is also what a batch saved before these existed means.
+  buildOptions: null,
 });
 
 /** Minutes between automatic probes of a limit that gave no reset time; the last repeats. */
@@ -68,7 +72,8 @@ export function newBatchId(now = Date.now(), random = Math.random) {
 export function executorLabel(executor = {}) {
   if (executor.backend === 'agent') {
     const name = executor.agentLabel || executor.agentId || 'CLI agent';
-    return executor.agentModel ? `${name} · ${executor.agentModel}` : `${name} (CLI default model)`;
+    const eff = executor.agentEffort ? ` · ${executor.agentEffort}` : '';
+    return executor.agentModel ? `${name} · ${executor.agentModel}${eff}` : `${name} (CLI default model${eff})`;
   }
   return executor.modelName || executor.modelId || 'in-app model';
 }

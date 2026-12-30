@@ -100,15 +100,37 @@ export function rewriteImportMap(source, resolveTarget, listUnder = () => []) {
   return JSON.stringify(next, null, 2);
 }
 
-/** Walk a project directory handle into a Map<path, File>. */
+/**
+ * Whether a folder's entry names are those of a Chrome profile. Agents test
+ * their work in headless Chrome and, cut off mid-run, leave its profile behind:
+ * hundreds of files, extensions with their own HTML, and lock links that point
+ * at nothing. None of it is ever part of the project.
+ */
+export function isBrowserProfile(names) {
+  const has = new Set(names);
+  return has.has('SingletonLock')
+    || (has.has('Local State') && (has.has('Default') || has.has('DevToolsActivePort')));
+}
+
+/** Whether a path sits in a hidden folder (.scratch, .git, .checks): a tool's, not the project's. */
+export const inHiddenFolder = path => String(path || '').split('/').slice(0, -1).some(part => part.startsWith('.'));
+
+/**
+ * Walk a project directory handle into a Map<path, File>. Hidden folders and
+ * browser profiles are left out, so an agent's test scripts are neither
+ * previewed, exported nor reported as errors in the game.
+ */
 export async function readProjectTree(dirHandle, { ignore = ['forge.json'] } = {}) {
   const files = new Map();
   const ignoreSet = new Set(ignore);
   async function walk(dir, prefix) {
-    for await (const [name, handle] of dir.entries()) {
+    const entries = [];
+    for await (const entry of dir.entries()) entries.push(entry);
+    if (isBrowserProfile(entries.map(([name]) => name))) return;
+    for (const [name, handle] of entries) {
       if (prefix === '' && ignoreSet.has(name)) continue;
       const rel = prefix ? `${prefix}/${name}` : name;
-      if (handle.kind === 'directory') await walk(handle, rel);
+      if (handle.kind === 'directory') { if (!name.startsWith('.')) await walk(handle, rel); }
       else { try { files.set(rel, await handle.getFile()); } catch { /* skip */ } }
     }
   }

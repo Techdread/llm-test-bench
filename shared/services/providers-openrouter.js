@@ -67,15 +67,17 @@ export async function fetchModels(provider, { freeOnly = false } = {}) {
 /**
  * Stream a chat completion through OpenRouter.
  */
-export async function streamChat({ provider, modelId, systemPrompt, userPrompt, onChunk, appTitle, params, onStats, telemetry }) {
+export async function streamChat({ provider, modelId, systemPrompt, userPrompt, onChunk, onReasoning, appTitle, params, onStats, signal, telemetry }) {
   return openRouterStreamChat({
     systemPrompt,
     userPrompt,
     modelId,
     appTitle,
     onChunk,
+    onReasoning,
     params,
     onStats,
+    signal,
     telemetry,
   });
 }

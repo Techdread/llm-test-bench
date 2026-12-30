@@ -29,6 +29,7 @@ export function executorOf(model) {
  *   getAllPrompts, promptGameSlug (library.js); runBatchRecord (batchRunner.js);
  *   listBatches, saveBatch (batchStore.js); and from batchPlan.js
  *   HEARTBEAT_STALE_MS, createBatchRecord, lastAttempt, restoreBatch, startBatch.
+ *   Optional: recordOptions(jobOptions), the app's own extra batch options.
  * @param {(prompt) => object} promptRow  one library prompt as a Batch API prompt row
  */
 export function forgeBatchAdapter(app, promptRow) {
@@ -76,6 +77,7 @@ export function forgeBatchAdapter(app, promptRow) {
       options: {
         maxTurns: job.options.maxTurns, skipExisting: job.options.skipExisting,
         delayMs: job.options.delayMs, breakerFailures: job.options.breakerFailures, autoResume: false,
+        ...(app.recordOptions?.(job.options) || {}),
       },
     });
     record.apiJobId = job.id;

@@ -82,7 +82,7 @@ const PROVIDERS_LEGACY = {
   [FIELD_DEFAULTS_BY_PROVIDER]: LEGACY_DEFAULT_MODEL_KEY,
 };
 suite(PROVIDERS_AREA, { defaults: PROVIDERS_DEFAULTS, legacyKeys: PROVIDERS_LEGACY });
-(async () => {
+const providersReady = (async () => {
   await migrateJsonField(PROVIDERS_AREA, FIELD_LIST, LEGACY_PROVIDERS_KEY);
   await migrateJsonField(PROVIDERS_AREA, FIELD_DEFAULTS_BY_PROVIDER, LEGACY_DEFAULT_MODEL_KEY);
   await hydrateSuite(PROVIDERS_AREA, { defaults: PROVIDERS_DEFAULTS, legacyKeys: PROVIDERS_LEGACY });
@@ -94,14 +94,14 @@ suite(PROVIDERS_AREA, { defaults: PROVIDERS_DEFAULTS, legacyKeys: PROVIDERS_LEGA
   if (!Array.isArray(list) || list.length === 0) {
     setSuite(PROVIDERS_AREA, FIELD_LIST, [openrouterAdapter.createDefaultProvider()]);
   }
-})();
+})().catch(() => {});
 
 const CACHE_DEFAULTS = { [CACHE_FIELD]: {} };
 suite(CACHE_AREA, { defaults: CACHE_DEFAULTS });
-(async () => {
+const cacheReady = (async () => {
   await migrateJsonField(CACHE_AREA, CACHE_FIELD, LEGACY_MODEL_CACHE_KEY);
   await hydrateSuite(CACHE_AREA, { defaults: CACHE_DEFAULTS });
-})();
+})().catch(() => {});
 
 // ── Local CLI agents as synthetic providers ──
 //
@@ -173,9 +173,14 @@ function syntheticProviders() {
   return [...getCliAgentProviders(), ...getEnsembleProviders(), ...getBrowserLocalProviders()];
 }
 
-/** Settle both lazy probes so synthetic rows appear all at once, not mid-render. */
+/** Settle disk hydration and both lazy probes so rows appear cleanly and hit the warm cache. */
 async function settleProbes({ refresh = false } = {}) {
-  await Promise.all([probeCliBridge({ refresh }), browserLocalAdapter.probeBrowserModels({ refresh })]);
+  await Promise.all([
+    providersReady,
+    cacheReady,
+    probeCliBridge({ refresh }),
+    browserLocalAdapter.probeBrowserModels({ refresh }),
+  ]);
 }
 
 function isSyntheticProvider(provider) {
@@ -390,6 +395,7 @@ function applyModelFilters(models, options = {}) {
  * @returns {Promise<Array>} Normalized model objects
  */
 export async function fetchProviderModels(providerId, options = {}) {
+  await Promise.all([providersReady, cacheReady]);
   const provider = getProvider(providerId);
   if (!provider) throw new Error(`Provider "${providerId}" not found`);
 
@@ -603,7 +609,7 @@ export function setDefaultModel(providerId, modelId) {
  * commands and thinking, for an app that renders an `AgentTrace`.
  */
 export async function streamChat({
-  providerId, modelId, systemPrompt, userPrompt, onChunk, appTitle, params, onStats, telemetryMeta,
+  providerId, modelId, systemPrompt, userPrompt, onChunk, onReasoning, appTitle, params, onStats, telemetryMeta,
   onAgentEvent, onAgentLive, signal, agentBudgets,
 }) {
   const provider = getProvider(providerId);
@@ -620,12 +626,16 @@ export async function streamChat({
   const guardedChunk = signal && onChunk
     ? (...args) => { if (!signal.aborted) onChunk(...args); }
     : onChunk;
+  const guardedReasoning = signal && onReasoning
+    ? (...args) => { if (!signal.aborted) onReasoning(...args); }
+    : onReasoning;
   return withTelemetry(telemetryFields({
     entry: 'streamChat', provider, modelId, appTitle, params, streamed: !!onChunk,
     promptText: joinPrompt(systemPrompt, userPrompt), telemetryMeta, signal,
   }), (telemetry) => raceAbort(adapter.streamChat({
     provider, modelId, systemPrompt, userPrompt, appTitle, params, onStats,
     onChunk: telemetry ? telemetry.wrapOnChunk(guardedChunk) : guardedChunk,
+    onReasoning: guardedReasoning,
     telemetry, onAgentEvent, onAgentLive, signal, agentBudgets,
   }), signal));
 }

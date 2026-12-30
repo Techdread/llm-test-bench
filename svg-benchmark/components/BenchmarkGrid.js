@@ -1,4 +1,5 @@
 import { html } from 'htm/preact';
+import { CopyTextButton } from '../../shared/components/CopyTextButton.js';
 import { useState, useCallback } from 'preact/hooks';
 
 export function BenchmarkGrid({
@@ -76,6 +77,7 @@ export function BenchmarkGrid({
               <div class="benchmark-card" key=${b.slug} onClick=${() => onSelect(b.slug)}>
                 <div class="benchmark-card-header">
                   <span class="benchmark-card-prompt">${b.prompt || b.slug}</span>
+                  ${b.prompt && html`<${CopyTextButton} text=${b.prompt} className="btn-icon benchmark-card-copy" title="Copy prompt text" />`}
                 </div>
                 <div class="benchmark-card-meta">
                   ${b.meta.category && html`

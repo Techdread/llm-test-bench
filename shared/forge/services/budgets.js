@@ -21,6 +21,7 @@ export function defaultBudgets() {
     maxFileBytes: 1024 * 1024,
     maxImages: 6,
     maxImagePixels: 12 * 1024 * 1024,
+    maxVisualInspections: 6,
     maxTokens: 2_000_000,
     maxCostUsd: null,
     maxNativeSeconds: 60,
@@ -42,7 +43,7 @@ export const UNLIMITED_KEYS = ['maxAgentSeconds', 'idleTimeoutSeconds'];
 // read back as Infinity, and the agent bridge treats an explicit null the same.
 export const OPEN_ENDED_KEYS = [
   'maxTurns', 'maxFiles', 'maxTotalBytes', 'maxFileBytes', 'maxImages',
-  'maxImagePixels', 'maxTokens', 'maxNativeSeconds',
+  'maxImagePixels', 'maxVisualInspections', 'maxTokens', 'maxNativeSeconds',
 ];
 
 // Floors only. There are no ceilings: the user decides how big a run may get,
@@ -56,6 +57,7 @@ const MINIMUMS = {
   maxFileBytes: 256,
   maxImages: 0,
   maxImagePixels: 0,
+  maxVisualInspections: 0,
   maxTokens: 1,
   maxNativeSeconds: 1,
 };
@@ -196,7 +198,7 @@ export function createBudgetLedger(policy = {}, base = defaultBudgets()) {
   const limits = normalizeBudgets(policy, base);
   const files = new Map();
   const usage = {
-    files: 0, totalBytes: 0, images: 0, imagePixels: 0,
+    files: 0, totalBytes: 0, images: 0, imagePixels: 0, visualInspections: 0,
     promptTokens: 0, completionTokens: 0, costUsd: null,
   };
   let decision = { allowed: true, reason: null, code: null, at: null };
@@ -265,6 +267,15 @@ export function createBudgetLedger(policy = {}, base = defaultBudgets()) {
       return { ok: true };
     },
 
+    beforeVisualInspection() {
+      const next = usage.visualInspections + 1;
+      if (next > limits.maxVisualInspections) {
+        return deny('max_visual_inspections', `Visual-inspection budget exceeded (${next} > ${limits.maxVisualInspections})`);
+      }
+      usage.visualInspections = next;
+      return { ok: true };
+    },
+
     snapshot() {
       return {
         limits: { ...limits },
@@ -276,6 +287,7 @@ export function createBudgetLedger(policy = {}, base = defaultBudgets()) {
           bytes: Math.max(0, limits.maxTotalBytes - usage.totalBytes),
           images: Math.max(0, limits.maxImages - usage.images),
           imagePixels: Math.max(0, limits.maxImagePixels - usage.imagePixels),
+          visualInspections: Math.max(0, limits.maxVisualInspections - usage.visualInspections),
           tokens: Math.max(0, limits.maxTokens - usage.promptTokens - usage.completionTokens),
           costUsd: limits.maxCostUsd === null || usage.costUsd === null
             ? null : Math.max(0, limits.maxCostUsd - usage.costUsd),

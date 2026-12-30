@@ -29,10 +29,24 @@ function makeVariantKey(model) {
 }
 
 const THUMB_SUFFIX = '.thumb.jpg';
+const THINKING_SUFFIX = '.thinking.txt';
+export const MAX_THINKING_CHARS = 512 * 1024;
 
 /** The thumbnail file that sits beside a variant (or a legacy response.html). */
 export function thumbnailFileName(variantKey) {
   return `${variantKey || 'response'}${THUMB_SUFFIX}`;
+}
+
+/** The optional thinking/reasoning trace file beside a variant. */
+export function thinkingFileName(variantKey) {
+  return `${variantKey || 'response'}${THINKING_SUFFIX}`;
+}
+
+function capThinkingText(text) {
+  const s = String(text || '');
+  if (!s.trim()) return '';
+  if (s.length <= MAX_THINKING_CHARS) return s;
+  return `${s.slice(0, MAX_THINKING_CHARS)}\n\n… [truncated at ${MAX_THINKING_CHARS.toLocaleString()} chars of ${s.length.toLocaleString()}]`;
 }
 
 /** Split a composite ID like "folder/variantKey" into parts */
@@ -61,9 +75,10 @@ export function createMetadata(model, tags = [], notes = '') {
  * - If tags are empty and existing variants have tags, inherits them.
  * Returns { id, folderId, variantKey, redirectedFolder } 
  */
-export async function saveGeneration(rootHandle, folderName, prompt, response, metadata) {
+export async function saveGeneration(rootHandle, folderName, prompt, response, metadata, { thinking = '' } = {}) {
   // Whatever this writes replaces what the cache may hold for that id.
   forgetResponse();
+  forgetThinking();
   let dirHandle;
   let actualFolder = folderName;
 
@@ -134,10 +149,20 @@ export async function saveGeneration(rootHandle, folderName, prompt, response, m
   await mw.write(JSON.stringify(meta, null, 2));
   await mw.close();
 
+  // Optional thinking trace as {variantKey}.thinking.txt (only when non-empty)
+  const cappedThinking = capThinkingText(thinking);
+  if (cappedThinking) {
+    const tf = await dirHandle.getFileHandle(thinkingFileName(variantKey), { create: true });
+    const tw = await tf.createWritable();
+    await tw.write(cappedThinking);
+    await tw.close();
+  }
+
   return {
     id: `${actualFolder}/${variantKey}`,
     folderId: actualFolder,
     variantKey,
+    hasThinking: !!cappedThinking,
     redirectedFolder: actualFolder !== folderName ? actualFolder : null,
   };
 }
@@ -179,7 +204,13 @@ export async function loadGeneration(rootHandle, id) {
       } catch (e) { /* no metadata */ }
     }
 
-    return { id, folderId, variantKey, prompt, response, metadata };
+    let hasThinking = false;
+    try {
+      await dirHandle.getFileHandle(thinkingFileName(variantKey));
+      hasThinking = true;
+    } catch (e) { /* no thinking trace */ }
+
+    return { id, folderId, variantKey, prompt, response, metadata, hasThinking };
   } catch (e) {
     return null;
   }
@@ -204,10 +235,30 @@ export async function updateMetadata(rootHandle, id, metadata) {
 // only and the page is fetched when something actually shows it. Keyed by
 // `${folderId}/${variantKey}`, dropped whenever that generation is written.
 const responseCache = new Map();
+const thinkingCache = new Map();
 
 export function forgetResponse(id) {
   if (id === undefined) responseCache.clear();
   else responseCache.delete(id);
+}
+
+export function forgetThinking(id) {
+  if (id === undefined) thinkingCache.clear();
+  else thinkingCache.delete(id);
+}
+
+/** The optional thinking trace for one generation, from cache or disk. '' when absent. */
+export async function loadThinking(rootHandle, id) {
+  if (thinkingCache.has(id)) return thinkingCache.get(id);
+  const { folderId, variantKey } = parseId(id);
+  let text = '';
+  try {
+    const dirHandle = await rootHandle.getDirectoryHandle(folderId);
+    const fileName = thinkingFileName(variantKey);
+    text = await (await (await dirHandle.getFileHandle(fileName)).getFile()).text();
+  } catch (e) { /* no thinking trace saved for this one */ }
+  thinkingCache.set(id, text);
+  return text;
 }
 
 /** The page for one generation, from cache or disk. '' when it has none. */
@@ -275,6 +326,7 @@ export async function listGenerations(rootHandle) {
     const variantJsons = [];
     const pages = new Set();
     const thumbs = new Set();
+    const thinkings = new Set();
     let hasLegacyMeta = false;
 
     for await (const [fileName, fileHandle] of handle) {
@@ -287,6 +339,8 @@ export async function listGenerations(rootHandle) {
         pages.add(fileName);
       } else if (fileName.endsWith(THUMB_SUFFIX)) {
         thumbs.add(fileName);
+      } else if (fileName.endsWith(THINKING_SUFFIX)) {
+        thinkings.add(fileName);
       }
     }
 
@@ -305,6 +359,7 @@ export async function listGenerations(rootHandle) {
             response: responseCache.get(id) || '',
             hasResponse: pages.has(`${vj.key}.html`),
             hasThumbnail: thumbs.has(thumbnailFileName(vj.key)),
+            hasThinking: thinkings.has(thinkingFileName(vj.key)),
             metadata,
           });
         } catch (e) { /* skip invalid */ }
@@ -322,6 +377,7 @@ export async function listGenerations(rootHandle) {
           response: responseCache.get(name) || '',
           hasResponse: pages.has('response.html'),
           hasThumbnail: thumbs.has(thumbnailFileName(null)),
+          hasThinking: thinkings.has(thinkingFileName(null)),
           metadata,
         });
       } catch (e) { /* not a valid generation folder */ }
@@ -340,6 +396,7 @@ export async function listGenerations(rootHandle) {
 export async function deleteGeneration(rootHandle, id) {
   const { folderId, variantKey } = parseId(id);
   forgetResponse(id);
+  forgetThinking(id);
 
   if (!variantKey) {
     // Legacy — delete entire folder
@@ -352,6 +409,7 @@ export async function deleteGeneration(rootHandle, id) {
   try { await dirHandle.removeEntry(`${variantKey}.html`); } catch (e) { /* ok */ }
   try { await dirHandle.removeEntry(`${variantKey}.json`); } catch (e) { /* ok */ }
   try { await dirHandle.removeEntry(thumbnailFileName(variantKey)); } catch (e) { /* none */ }
+  try { await dirHandle.removeEntry(thinkingFileName(variantKey)); } catch (e) { /* none */ }
 
   // Check if any variants remain (anything besides prompt.md)
   let remaining = 0;

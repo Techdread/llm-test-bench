@@ -134,30 +134,42 @@ export async function fetchModels(provider) {
 function partToText(part) {
   if (typeof part === 'string') return part;
   if (part?.type === 'text') return part.text || '';
-  // The bridge stages data-URL images in the jailed workspace and appends the
-  // exact paths to the prompt before starting the CLI.
+  // The bridge stages data-URL images and short video clips in the jailed
+  // workspace and appends the exact paths to the prompt before starting the CLI.
   if (part?.type === 'image_url') return '[reference image attached separately]';
+  if (part?.type === 'video_url' || part?.type === 'input_video') return '[reference video attached separately]';
   return '';
 }
 
-function imageUrlFromPart(part) {
-  if (part?.type !== 'image_url') return '';
-  const value = part.image_url;
-  return typeof value === 'string' ? value : (value?.url || '');
+function mediaUrlFromPart(part) {
+  if (part?.type === 'image_url') {
+    const value = part.image_url;
+    return typeof value === 'string' ? value : (value?.url || '');
+  }
+  if (part?.type === 'video_url' || part?.type === 'input_video') {
+    const value = part.video_url ?? part.input_video;
+    return typeof value === 'string' ? value : (value?.url || '');
+  }
+  return '';
 }
 
-/** Extract browser data-URL images for staging by the local bridge. */
-export function messagesToImageAttachments(messages = []) {
+/** Extract browser data-URL images and short videos for staging by the local bridge. */
+export function messagesToMediaAttachments(messages = []) {
   const attachments = [];
   for (const message of messages) {
     if (!Array.isArray(message?.content)) continue;
     for (const part of message.content) {
-      const dataUrl = imageUrlFromPart(part);
-      if (dataUrl.startsWith('data:image/')) attachments.push({ dataUrl });
+      const dataUrl = mediaUrlFromPart(part);
+      if (dataUrl.startsWith('data:image/') || dataUrl.startsWith('data:video/')) {
+        attachments.push({ dataUrl });
+      }
     }
   }
   return attachments;
 }
+
+/** Back-compat alias (now also includes staged video clips). */
+export const messagesToImageAttachments = messagesToMediaAttachments;
 
 function contentToText(content) {
   if (typeof content === 'string') return content;

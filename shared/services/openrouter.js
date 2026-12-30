@@ -138,10 +138,10 @@ suite(KEYS_AREA, { defaults: KEY_DEFAULTS, legacyKeys: KEY_LEGACY });
 const keyHydration = hydrateSuite(KEYS_AREA, { defaults: KEY_DEFAULTS, legacyKeys: KEY_LEGACY });
 
 suite(CACHE_AREA, { defaults: { [CACHE_FIELD]: null } });
-(async () => {
+const cacheHydration = (async () => {
   await migrateJsonField(CACHE_AREA, CACHE_FIELD, LEGACY_CACHE_LS);
   await hydrateSuite(CACHE_AREA, { defaults: { [CACHE_FIELD]: null } });
-})();
+})().catch(() => {});
 
 // ── API Key management ──
 
@@ -176,6 +176,10 @@ async function getApiKeyForRequest() {
  * @returns {Promise<Array<{id:string, name:string, context_length?:number, pricing?:object}>>}
  */
 export async function fetchModels({ freeOnly = false, providerFilter, search } = {}) {
+  try {
+    await cacheHydration;
+  } catch { /* hydrateSuite already logs failures */ }
+
   // Check cache first (cache stores the full unfiltered list).
   let allModels = null;
   const cached = getSuiteField(CACHE_AREA, CACHE_FIELD, null);
@@ -378,7 +382,8 @@ async function streamChatCompletionRaw({ modelId, messages, tools, appTitle, onC
         if (parsed.usage) { stats.setUsage(parsed.usage); usage = parsed.usage; }
         if (parsed.model) answeredBy = parsed.model;
         const delta = choice.delta || {};
-        if (delta.reasoning) stats.markReasoning();
+        const reasoningDelta = delta.reasoning || delta.reasoning_content || '';
+        if (reasoningDelta) stats.markReasoning(reasoningDelta);
         if (delta.content) {
           stats.markFirstToken();
           full += delta.content;
@@ -414,7 +419,7 @@ async function streamChatCompletionRaw({ modelId, messages, tools, appTitle, onC
 
 // ── Generic streaming chat completion ──
 
-async function streamChatRaw({ systemPrompt, userPrompt, modelId, appTitle, onChunk, params, onStats, telemetry }) {
+async function streamChatRaw({ systemPrompt, userPrompt, modelId, appTitle, onChunk, onReasoning, params, onStats, signal, telemetry }) {
   const apiKey = await getApiKeyForRequest();
   if (!apiKey) throw new Error('OpenRouter API key not set');
   if (!userPrompt) throw new Error('Prompt is empty');
@@ -440,6 +445,7 @@ async function streamChatRaw({ systemPrompt, userPrompt, modelId, appTitle, onCh
       'X-Title': appTitle || 'DevTools Hub',
     },
     body: JSON.stringify(body),
+    signal,
   });
 
   if (!res.ok) {
@@ -452,6 +458,7 @@ async function streamChatRaw({ systemPrompt, userPrompt, modelId, appTitle, onCh
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let full = '';
+    let reasoningFull = '';
     let buffer = '';
 
     try {
@@ -465,18 +472,25 @@ async function streamChatRaw({ systemPrompt, userPrompt, modelId, appTitle, onCh
 
         for (const line of lines) {
           const trimmed = line.trim();
-          if (!trimmed || !trimmed.startsWith('data: ')) continue;
-          const data = trimmed.slice(6);
+          if (!trimmed || !trimmed.startsWith('data:')) continue;
+          const data = trimmed.slice(5).trim();
           if (data === '[DONE]') break;
-          let delta, parsed;
+          let delta, reasoningDelta, parsed;
           try {
             parsed = JSON.parse(data);
             delta = parsed.choices?.[0]?.delta?.content;
+            reasoningDelta = parsed.choices?.[0]?.delta?.reasoning
+              || parsed.choices?.[0]?.delta?.reasoning_content
+              || '';
           } catch (e) { continue; /* skip malformed chunks */ }
 
           // OpenRouter streams thinking on `delta.reasoning`; keep it out of the
-          // answer text and just record that the model thought.
-          if (parsed.choices?.[0]?.delta?.reasoning) stats.markReasoning();
+          // answer text while still recording and exposing it via `onReasoning`.
+          if (reasoningDelta) {
+            stats.markReasoning(reasoningDelta);
+            reasoningFull += reasoningDelta;
+            onReasoning?.(reasoningFull);
+          }
           if (parsed.choices?.[0]?.finish_reason) stats.setFinishReason(parsed.choices[0].finish_reason);
           if (parsed.usage) stats.setUsage(parsed.usage);
 
@@ -500,8 +514,12 @@ async function streamChatRaw({ systemPrompt, userPrompt, modelId, appTitle, onCh
   // Non-streaming response
   const data = await res.json();
   const content = data.choices?.[0]?.message?.content || '';
-  if (onStats || telemetry) {
-    if (data.choices?.[0]?.message?.reasoning) stats.markReasoning();
+  const reasoningMsg = data.choices?.[0]?.message?.reasoning || data.choices?.[0]?.message?.reasoning_content || '';
+  if (onStats || telemetry || onReasoning) {
+    if (reasoningMsg) {
+      stats.markReasoning(reasoningMsg);
+      onReasoning?.(reasoningMsg);
+    }
     stats.setFinishReason(data.choices?.[0]?.finish_reason);
     stats.setUsage(data.usage);
     onStats?.(stats.finish());

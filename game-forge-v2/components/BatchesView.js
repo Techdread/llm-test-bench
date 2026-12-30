@@ -9,6 +9,7 @@ import { NEEDS_PERSON_KINDS } from '../../shared/services/limitDetection.js';
 import {
   attemptMs, executorLabel, isLive, lastAttempt, summarizeBatch, RETRYABLE_STATUSES,
 } from '../services/batchPlan.js';
+import { addOnsLabel } from '../services/buildOptions.js';
 import { describeZip, downloadRunsZip } from './HtmlDownloadDialog.js';
 import { runLabel } from './RunsView.js';
 
@@ -192,7 +193,7 @@ function BatchDetail({
         <div>
           <h2><i class=${`fas ${status.icon}`}></i> ${batch.name || `Batch · ${fmtWhen(batch.createdAt)}`}</h2>
           <div class="gf-muted gf-bt-sub">
-            ${executorLabel(batch.executor)} · ${batch.items.length} games · started ${fmtWhen(batch.startedAt || batch.createdAt)}
+            ${executorLabel(batch.executor)} · ${batch.items.length} games · ${addOnsLabel(batch.options?.buildOptions) ? `with ${addOnsLabel(batch.options.buildOptions)} · ` : ''}started ${fmtWhen(batch.startedAt || batch.createdAt)}
             ${batch.finishedAt ? ` · finished ${fmtWhen(batch.finishedAt)}` : ''}
           </div>
         </div>

@@ -1,7 +1,7 @@
 // Project file operations shared by the Forge family — copy, manifest, diff,
 // ZIP export, code-editor handoff, the human evaluation rubric, and the
 // iteration (fork / improve / repair / continue / merge) contract.
-import { readProjectTree } from './previewer.js';
+import { inHiddenFolder, isBrowserProfile, readProjectTree } from './previewer.js';
 
 const TEXT_EXTENSIONS = new Set([
   'c', 'cc', 'cpp', 'css', 'csv', 'h', 'hpp', 'htm', 'html', 'ini', 'java',
@@ -19,18 +19,40 @@ async function ensureDirectory(root, parts) {
   return current;
 }
 
-/** Copy an existing project into a new, empty run directory. */
+/**
+ * Copy an existing project into a new, empty run directory.
+ *
+ * Browser profiles an agent left behind are not copied, and neither is an entry
+ * that is listed but not there (a link whose target is gone): one of those must
+ * not stop a run from ever being healed. `skipped` names what was left out. Any
+ * other read error still fails the copy.
+ */
 export async function copyProject(sourceHandle, destinationHandle) {
   let files = 0;
   let bytes = 0;
-  async function copyDirectory(source, destination) {
-    for await (const [name, handle] of source.entries()) {
+  const skipped = [];
+  const list = async (directory) => {
+    const entries = [];
+    for await (const entry of directory.entries()) entries.push(entry);
+    return entries;
+  };
+  async function copyDirectory(entries, destination, prefix) {
+    for (const [name, handle] of entries) {
+      const path = `${prefix}${name}`;
       if (handle.kind === 'directory') {
-        const child = await destination.getDirectoryHandle(name, { create: true });
-        await copyDirectory(handle, child);
+        const inside = await list(handle);
+        if (isBrowserProfile(inside.map(([child]) => child))) { skipped.push(`${path}/`); continue; }
+        await copyDirectory(inside, await destination.getDirectoryHandle(name, { create: true }), `${path}/`);
         continue;
       }
-      const file = await handle.getFile();
+      let file;
+      try {
+        file = await handle.getFile();
+      } catch (error) {
+        if (error?.name !== 'NotFoundError') throw error;
+        skipped.push(path);
+        continue;
+      }
       const target = await destination.getFileHandle(name, { create: true });
       const writer = await target.createWritable();
       await writer.write(file);
@@ -39,8 +61,8 @@ export async function copyProject(sourceHandle, destinationHandle) {
       bytes += file.size || 0;
     }
   }
-  await copyDirectory(sourceHandle, destinationHandle);
-  return { files, bytes };
+  await copyDirectory(await list(sourceHandle), destinationHandle, '');
+  return { files, bytes, skipped };
 }
 
 /** Write one portable project-relative file, creating parent folders. */
@@ -250,7 +272,10 @@ export function iterationMetadata({
 export function iterationTask({ kind, requestedChange, validation, sourceRunIds = [] }) {
   const instruction = String(requestedChange || '').trim();
   // A sound pass is about the sound: only the audio findings go with it.
+  // Reports saved before hidden folders were left out blame the agent's own test
+  // scripts; passing those on would send a repair after the wrong files.
   const issues = (validation?.issues || [])
+    .filter(item => !inHiddenFolder(item.path))
     .filter(item => kind !== 'sound' || /^audio_/.test(item.code || ''))
     .map(item => `- ${item.code}: ${item.message}`).join('\n');
   const mode = {

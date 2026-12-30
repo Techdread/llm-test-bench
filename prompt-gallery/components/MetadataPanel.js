@@ -5,9 +5,11 @@ import { ratingOf, withRating } from '../services/rating.js';
 import { sendToCodeMorphLab } from '../../shared/services/code-morph-handoff.js';
 import { sendToBugfixBench } from '../../shared/services/bugfix-bench-handoff.js';
 import { VerificationDetails } from './VerificationBadge.js';
+import { ThinkingTraceViewer } from './BatchReview.js';
 import { sanitizeRichHtml } from '../../shared/services/content-sanitizer.js';
+import { formatStatsLine } from '../services/batchMetrics.js';
 
-export function MetadataPanel({ generation, response, onUpdateMetadata, onSavePromptToLibrary, onRefine, onEdit, onDelete, onCompare, onDownload, onClose, allowHandoffs = true, allowMorph = allowHandoffs }) {
+export function MetadataPanel({ generation, response, loadThinking, onUpdateMetadata, onSavePromptToLibrary, onRefine, onEdit, onDelete, onCompare, onDownload, onClose, allowHandoffs = true, allowMorph = allowHandoffs }) {
   const [tagInput, setTagInput] = useState('');
 
   if (!generation) return null;
@@ -89,6 +91,31 @@ export function MetadataPanel({ generation, response, onUpdateMetadata, onSavePr
           <span class="metadata-label">Created</span>
           <span class="metadata-value">${formatDate(meta.createdAt)}</span>
         </div>
+
+        <!-- Generation telemetry & parameters -->
+        ${(meta.genStats || meta.paramsLabel || meta.promptTokens > 0 || meta.responseTokens > 0 || generation.hasThinking) && html`
+          <div class="metadata-field">
+            <span class="metadata-label">Generation</span>
+            <div class="metadata-gen-telemetry">
+              ${meta.paramsLabel && html`
+                <span class="batch-params-chip"><i class="fa-solid fa-sliders"></i> ${meta.paramsLabel}</span>
+              `}
+              ${(() => {
+                const line = formatStatsLine(meta.genStats)
+                  || ((meta.promptTokens || meta.responseTokens)
+                    ? `${(meta.promptTokens || 0).toLocaleString()} in · ${(meta.responseTokens || 0).toLocaleString()} out tok`
+                    : null);
+                return line ? html`<span class="batch-stats-line">${line}</span>` : null;
+              })()}
+              <${ThinkingTraceViewer}
+                id=${id}
+                hasThinking=${!!generation.hasThinking}
+                stats=${meta.genStats}
+                loadThinking=${loadThinking}
+              />
+            </div>
+          </div>
+        `}
 
         <!-- Refine lineage -->
         ${meta.derivedFrom && html`

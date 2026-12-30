@@ -3,6 +3,10 @@ import { Fragment } from 'preact';
 import { useState, useEffect, useMemo, useRef, useCallback } from 'preact/hooks';
 import { ExecutorModelSelector } from '../../shared/components/ExecutorModelSelector.js';
 import { CellEditor } from '../../shared/components/CellEditor.js';
+import { AgentTrace } from '../../shared/components/AgentTrace.js';
+import { agentLabel } from '../../shared/components/CodingAgentRun.js';
+import { agentIdFromProviderId, isCliAgentProviderId } from '../../shared/services/providers-cli-agent.js';
+import { PARAM_SPEC, expandSweep, paramsSignature } from '../../shared/services/gen-params.js';
 import { HtmlLightbox } from './BatchReview.js';
 import { runBatch } from '../services/batchRunner.js';
 import { PROMPT_SETS, promptSetOf } from '../services/library.js';
@@ -14,6 +18,47 @@ import {
   runLanes,
   snapshotModel,
 } from '../services/batchPlan.js';
+import {
+  completionTokenCount,
+  estimatedTokenCount,
+  formatElapsed,
+  formatStatsLine,
+  formatTokensPerSecond,
+  reasoningTokenCount,
+  tokensPerSecond,
+} from '../services/batchMetrics.js';
+
+// Each parameter field takes a comma-separated list: one value pins it, several
+// sweep it, empty sends nothing (server default).
+function buildGrid(paramText) {
+  const grid = {};
+  for (const spec of PARAM_SPEC) {
+    const raw = (paramText[spec.key] || '').trim();
+    if (!raw) continue;
+    const values = raw.split(',').map(s => s.trim()).filter(Boolean).map((token) => {
+      if (spec.type === 'bool') return /^(true|1|yes|on)$/i.test(token);
+      if (spec.type === 'enum') return token;
+      const n = Number(token);
+      return Number.isNaN(n) ? null : n;
+    }).filter(v => v !== null);
+    if (values.length) grid[spec.key] = values;
+  }
+  return grid;
+}
+
+function paramPlaceholder(spec) {
+  if (spec.type === 'enum') return spec.values.join(' | ');
+  if (spec.type === 'bool') return 'true | false';
+  return 'server default';
+}
+
+const REASONING_TAIL_LIMIT = 24_000;
+
+function trimReasoningTail(text) {
+  const s = String(text || '');
+  if (s.length <= REASONING_TAIL_LIMIT) return s;
+  return `… (showing last ${REASONING_TAIL_LIMIT.toLocaleString()} of ${s.length.toLocaleString()} chars)\n${s.slice(-REASONING_TAIL_LIMIT)}`;
+}
 
 // The multi-model list and lane mode outlive the dialog, so a rerun of the same
 // comparison is one click.
@@ -32,12 +77,6 @@ function readStored(key, fallback) {
 function writeStored(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* optional */ }
 }
-import {
-  completionTokenCount,
-  estimatedTokenCount,
-  formatTokensPerSecond,
-  tokensPerSecond,
-} from '../services/batchMetrics.js';
 
 const STATUS_META = {
   queued:     { icon: 'fa-regular fa-circle',        cls: 'queued',  label: 'Queued' },
@@ -71,6 +110,7 @@ export function BatchRunDialog({
   hasDirectory,
   onPickDirectory,
   deps,                  // { generate, runSandbox, heal, save, load, hasExistingForModel, beginRun, abortInFlight }
+  scanning = false,      // saved generations still being rescanned ("Skip existing" waits for it)
   runId,
   theme = 'dark',
   onOpenGallery,
@@ -105,6 +145,8 @@ export function BatchRunDialog({
   const [apiRetries, setApiRetries] = useState(1);
   const [delaySec, setDelaySec] = useState(0);
   const [showLiveOutput, setShowLiveOutput] = useState(true);
+  const [paramText, setParamText] = useState({});
+  const [showParams, setShowParams] = useState(false);
   // Several models in one launch: empty means "just the model picked above".
   const [batchModels, setBatchModels] = useState(() => {
     const stored = readStored(MODELS_KEY, []);
@@ -120,9 +162,13 @@ export function BatchRunDialog({
   const [activeIndex, setActiveIndex] = useState(-1);
   const [inspectedIndex, setInspectedIndex] = useState(-1);
   const [outputs, setOutputs] = useState([]);
+  const [reasonings, setReasonings] = useState([]);
   const [outputStats, setOutputStats] = useState([]);
+  const [agentEvents, setAgentEvents] = useState([]);
+  const [agentLive, setAgentLive] = useState([]);
   const [fullscreenIndex, setFullscreenIndex] = useState(-1);
   const [fullscreenLoading, setFullscreenLoading] = useState(false);
+  const [thinkingUserOpen, setThinkingUserOpen] = useState(null); // null = auto (open while thinking)
   const [summary, setSummary] = useState(null);
   const [pauseState, setPauseState] = useState('running'); // running | pausing | paused
   const [pauseContext, setPauseContext] = useState(null);
@@ -132,12 +178,15 @@ export function BatchRunDialog({
   // One resolver per lane waiting at a pause boundary (lanes can run side by side).
   const pauseResolversRef = useRef([]);
   const runningLanesRef = useRef(0);
-  const listEndRef = useRef(null);
+  const activeRowRef = useRef(null);
+  const thinkingBodyRef = useRef(null);
   const activeIndexRef = useRef(-1);
   const followActiveRef = useRef(true);
   const showLiveOutputRef = useRef(showLiveOutput);
   const fullscreenIndexRef = useRef(-1);
   const streamTimingsRef = useRef([]);
+  const thinkingTimingsRef = useRef([]);
+  const itemStartRef = useRef([]);
   showLiveOutputRef.current = showLiveOutput;
   fullscreenIndexRef.current = fullscreenIndex;
 
@@ -154,6 +203,9 @@ export function BatchRunDialog({
   const canRun = runModels.length > 0;
   const selectedInList = hasModel && batchModels.some(m => batchModelKey(m) === batchModelKey(model));
   const selectedCount = setPrompts.filter(p => selectedIds.has(p.id)).length;
+  const combos = useMemo(() => expandSweep(buildGrid(paramText)), [paramText]);
+  const isSweep = combos.length > 1;
+  const totalGenerations = selectedCount * combos.length * runModels.length;
 
   const alreadyRunCount = useMemo(() => {
     let n = 0;
@@ -197,39 +249,70 @@ export function BatchRunDialog({
   const handleEvent = useCallback((event) => {
     if (event.type === 'item') {
       if (event.status === 'start') {
+        const now = Date.now();
         activeIndexRef.current = event.index;
         streamTimingsRef.current[event.index] = null;
+        thinkingTimingsRef.current[event.index] = null;
+        itemStartRef.current[event.index] = now;
         setActiveIndex(event.index);
+        setOutputStats(prev => {
+          const next = prev.slice();
+          next[event.index] = null;
+          return next;
+        });
+        setItems(prev => {
+          const next = prev.slice();
+          next[event.index] = { ...(next[event.index] || {}), thinkingChars: 0, outputChars: 0, stats: null };
+          return next;
+        });
         if (showLiveOutputRef.current) {
           setOutputs(prev => {
             const next = prev.slice();
             next[event.index] = '';
             return next;
           });
-          setOutputStats(prev => {
+          setReasonings(prev => {
             const next = prev.slice();
-            next[event.index] = null;
+            next[event.index] = '';
+            return next;
+          });
+          setAgentEvents(prev => {
+            const next = prev.slice();
+            next[event.index] = [];
             return next;
           });
           if (followActiveRef.current) setInspectedIndex(event.index);
         }
         return;
       }
-      const captureOutput = showLiveOutputRef.current || fullscreenIndexRef.current === event.index;
-      if (captureOutput && ['generating', 'healing', 'repairing'].includes(event.status)) {
+      if (['generating', 'healing', 'repairing'].includes(event.status)) {
+        const now = Date.now();
         streamTimingsRef.current[event.index] = null;
+        thinkingTimingsRef.current[event.index] = null;
+        itemStartRef.current[event.index] = now;
         setOutputStats(prev => {
           const next = prev.slice();
           next[event.index] = null;
           return next;
         });
+        if (showLiveOutputRef.current) {
+          setReasonings(prev => {
+            const next = prev.slice();
+            next[event.index] = '';
+            return next;
+          });
+        }
       } else {
+        const now = Date.now();
         const timing = streamTimingsRef.current[event.index];
-        if (timing?.startedAt && !timing.endedAt) timing.endedAt = Date.now();
+        if (timing?.startedAt && !timing.endedAt) timing.endedAt = now;
+        const tTiming = thinkingTimingsRef.current[event.index];
+        if (tTiming?.startedAt && !tTiming.endedAt) tTiming.endedAt = now;
       }
       setItems(prev => {
         const next = prev.slice();
         const cur = next[event.index] || {};
+        const resetLive = ['generating', 'healing', 'repairing'].includes(event.status);
         next[event.index] = {
           ...cur,
           status: event.status,
@@ -239,29 +322,81 @@ export function BatchRunDialog({
           savedIds: event.savedIds || cur.savedIds || [],
           repairRound: event.repairRound || event.repairRounds || cur.repairRound || 0,
           verificationStatus: event.verificationStatus || cur.verificationStatus || '',
+          ...(resetLive ? { thinkingChars: 0, outputChars: 0 } : {}),
+          ...(event.stats ? { stats: event.stats } : {}),
         };
         return next;
       });
     } else if (event.type === 'preview' || event.type === 'chunk') {
-      if (!showLiveOutputRef.current && fullscreenIndexRef.current !== event.index) return;
-      if (event.type === 'chunk' && event.html) {
+      const htmlText = event.html || '';
+      if (event.type === 'chunk' && htmlText) {
         const now = Date.now();
         const timing = streamTimingsRef.current[event.index];
         if (!timing?.startedAt) streamTimingsRef.current[event.index] = { startedAt: now, endedAt: null };
+        const tTiming = thinkingTimingsRef.current[event.index];
+        if (tTiming?.startedAt && !tTiming.endedAt) tTiming.endedAt = now;
         setRateClock(now);
       }
+      setItems(prev => {
+        const cur = prev[event.index];
+        if (!cur || cur.outputChars === htmlText.length) return prev;
+        const next = prev.slice();
+        next[event.index] = { ...cur, outputChars: htmlText.length };
+        return next;
+      });
+      if (!showLiveOutputRef.current && fullscreenIndexRef.current !== event.index) return;
       // Keep every prompt's latest complete/partial output. This lets users
       // inspect earlier generations without detaching the active stream.
       setOutputs(prev => {
         const next = prev.slice();
-        next[event.index] = event.html || '';
+        next[event.index] = htmlText;
         return next;
       });
+    } else if (event.type === 'reasoning') {
+      const text = String(event.text || '');
+      if (text) {
+        const now = Date.now();
+        const tTiming = thinkingTimingsRef.current[event.index];
+        if (!tTiming?.startedAt) thinkingTimingsRef.current[event.index] = { startedAt: now, endedAt: null };
+        setRateClock(now);
+      }
+      setItems(prev => {
+        const cur = prev[event.index];
+        if (!cur || cur.thinkingChars === text.length) return prev;
+        const next = prev.slice();
+        next[event.index] = { ...cur, thinkingChars: text.length };
+        return next;
+      });
+      if (showLiveOutputRef.current) {
+        setReasonings(prev => {
+          const next = prev.slice();
+          next[event.index] = trimReasoningTail(text);
+          return next;
+        });
+      }
     } else if (event.type === 'stats') {
-      if (!showLiveOutputRef.current && fullscreenIndexRef.current !== event.index) return;
       setOutputStats(prev => {
         const next = prev.slice();
         next[event.index] = event.stats || null;
+        return next;
+      });
+      setItems(prev => {
+        const next = prev.slice();
+        next[event.index] = { ...(next[event.index] || {}), stats: event.stats || null };
+        return next;
+      });
+    } else if (event.type === 'agent') {
+      if (!showLiveOutputRef.current) return;
+      setAgentEvents(prev => {
+        const next = prev.slice();
+        next[event.index] = [...(next[event.index] || []), event.event];
+        return next;
+      });
+    } else if (event.type === 'agentLive') {
+      if (!showLiveOutputRef.current) return;
+      setAgentLive(prev => {
+        const next = prev.slice();
+        next[event.index] = event.live || null;
         return next;
       });
     } else if (event.type === 'done') {
@@ -269,9 +404,13 @@ export function BatchRunDialog({
     }
   }, []);
 
+  // Scroll the newly active row into view once when advancing prompts,
+  // never on every streaming chunk and never when inspecting another row.
   useEffect(() => {
-    if (phase === 'running') listEndRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [items, phase]);
+    if (phase === 'running' && activeIndex >= 0 && followActiveRef.current) {
+      activeRowRef.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [activeIndex, phase]);
 
   const waitAtPauseBoundary = useCallback(async (context) => {
     if (!pauseRequestedRef.current || stopRef.current) return;
@@ -292,14 +431,21 @@ export function BatchRunDialog({
   const start = useCallback(async () => {
     if (!canRun) { addToast('Select a model first', 'error'); return; }
     if (!hasDirectory) { addToast('Connect a directory first — generations are saved there', 'error'); return; }
+    if (skipExisting && scanning) { addToast('Still checking saved generations — Go will be ready in a moment', 'info'); return; }
     const list = setPrompts.filter(p => selectedIds.has(p.id));
     if (list.length === 0) { addToast('Select at least one prompt', 'error'); return; }
 
-    const plan = planBatchLanes({ prompts: list, models: runModels, runId });
+    const plan = planBatchLanes({ prompts: list, models: runModels, runId, paramCombos: combos });
     setRunList(plan.runList);
     setItems(plan.runList.map(() => ({ status: 'queued' })));
     setOutputs(showLiveOutput ? plan.runList.map(() => '') : []);
-    setOutputStats(showLiveOutput ? plan.runList.map(() => null) : []);
+    setReasonings(showLiveOutput ? plan.runList.map(() => '') : []);
+    setOutputStats(plan.runList.map(() => null));
+    setAgentEvents(showLiveOutput ? plan.runList.map(() => []) : []);
+    setAgentLive(showLiveOutput ? plan.runList.map(() => null) : []);
+    streamTimingsRef.current = [];
+    thinkingTimingsRef.current = [];
+    itemStartRef.current = [];
     setSummary(null);
     fullscreenIndexRef.current = -1;
     setFullscreenIndex(-1);
@@ -369,8 +515,8 @@ export function BatchRunDialog({
       setActiveIndex(-1);
       setPhase('done');
     }
-  }, [canRun, hasDirectory, setPrompts, selectedIds, runModels, laneMode, mode, healAttempts, maxRepairRounds, saveBothOnHeal,
-      skipExisting, delaySec, apiRetries, showLiveOutput, runId, deps, handleEvent, waitAtPauseBoundary, addToast]);
+  }, [canRun, hasDirectory, setPrompts, selectedIds, runModels, combos, laneMode, mode, healAttempts, maxRepairRounds, saveBothOnHeal,
+      skipExisting, scanning, delaySec, apiRetries, showLiveOutput, runId, deps, handleEvent, waitAtPauseBoundary, addToast]);
 
   const pause = useCallback(() => {
     if (pauseRequestedRef.current || stopRef.current) return;
@@ -403,19 +549,40 @@ export function BatchRunDialog({
   const progressPct = runList.length ? Math.round((doneCount / runList.length) * 100) : 0;
   const activeStatus = items[activeIndex]?.status || '';
   const isStreaming = ['generating', 'healing', 'repairing'].includes(activeStatus);
+  const currentIdx = showLiveOutput ? inspectedIndex : activeIndex;
+  const currentItem = currentIdx >= 0 ? items[currentIdx] : null;
+  const currentStats = currentIdx >= 0 ? (outputStats[currentIdx] || currentItem?.stats || null) : null;
   const displayedHtml = inspectedIndex >= 0 ? (outputs[inspectedIndex] || '') : '';
-  const displayedCharacters = displayedHtml.length;
-  const reportedTokens = inspectedIndex >= 0 ? completionTokenCount(outputStats[inspectedIndex]) : null;
-  const displayedTokens = reportedTokens ?? estimatedTokenCount(displayedHtml);
+  const displayedReasoning = inspectedIndex >= 0 ? (reasonings[inspectedIndex] || '') : '';
+  const displayedCharacters = showLiveOutput ? displayedHtml.length : (currentItem?.outputChars || 0);
+  const reportedTokens = completionTokenCount(currentStats);
+  const displayedTokens = reportedTokens ?? (displayedCharacters > 0 ? Math.round(displayedCharacters / 4) : 0);
   const displayedTokenLabel = `${displayedTokens.toLocaleString()} token${displayedTokens === 1 ? '' : 's'} generated`;
   const viewingActive = inspectedIndex >= 0 && inspectedIndex === activeIndex;
   const displayedTokenRate = tokensPerSecond(
-    inspectedIndex >= 0 ? outputStats[inspectedIndex] : null,
+    currentStats,
     displayedTokens,
-    inspectedIndex >= 0 ? streamTimingsRef.current[inspectedIndex] : null,
+    currentIdx >= 0 ? streamTimingsRef.current[currentIdx] : null,
     rateClock,
   );
   const displayedTokenRateLabel = formatTokensPerSecond(displayedTokenRate);
+  const thinkingChars = currentItem?.thinkingChars || displayedReasoning.length || 0;
+  const thinkingInfo = reasoningTokenCount(currentStats, thinkingChars > 0 ? 'x'.repeat(thinkingChars) : '');
+  const thinkingTokens = thinkingInfo?.count ?? 0;
+  const thinkingTiming = currentIdx >= 0 ? thinkingTimingsRef.current[currentIdx] : null;
+  const isActivelyThinking = (showLiveOutput ? viewingActive : currentIdx >= 0)
+    && isStreaming && displayedCharacters === 0 && thinkingTokens > 0;
+  const thinkingRate = tokensPerSecond(null, thinkingTokens, thinkingTiming, rateClock);
+  const thinkingElapsedMs = thinkingTiming?.startedAt
+    ? Math.max(0, (thinkingTiming.endedAt || rateClock) - thinkingTiming.startedAt)
+    : (currentStats?.thinkingMs ?? null);
+  const waitingElapsedMs = currentIdx >= 0 && itemStartRef.current[currentIdx] && isStreaming && displayedCharacters === 0
+    ? Math.max(0, rateClock - itemStartRef.current[currentIdx])
+    : null;
+  const inspectedModelProviderId = inspectedIndex >= 0
+    ? (runModels[runList[inspectedIndex]?.laneIndex ?? 0]?.providerId || model?.providerId || '')
+    : (model?.providerId || '');
+  const inspectedIsAgent = isCliAgentProviderId(inspectedModelProviderId);
   const runIsMulti = useMemo(() => new Set(runList.map(p => p.laneIndex ?? 0)).size > 1, [runList]);
   const rowTitle = (p) => (p ? (runIsMulti && p.modelLabel ? `${p.title} · ${p.modelLabel}` : p.title) : '');
   const inspectedTitle = inspectedIndex >= 0 ? rowTitle(runList[inspectedIndex]) : '';
@@ -429,20 +596,29 @@ export function BatchRunDialog({
       : 'Saved batch generation';
 
   useEffect(() => {
-    if (phase !== 'running' || !viewingActive || !isStreaming || !displayedCharacters) return undefined;
+    if (phase !== 'running' || !isStreaming) return undefined;
     const timer = window.setInterval(() => setRateClock(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [phase, viewingActive, isStreaming, displayedCharacters]);
+  }, [phase, isStreaming]);
+
+  // Keep the live thinking pane pinned to the newest thought lines while active.
+  useEffect(() => {
+    if (!viewingActive || !isActivelyThinking) return;
+    const el = thinkingBodyRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [displayedReasoning, viewingActive, isActivelyThinking]);
 
   const inspectOutput = useCallback((index) => {
-    if (index < 0 || (!outputs[index] && index !== activeIndexRef.current)) return;
+    if (index < 0 || (!outputs[index] && !reasonings[index] && index !== activeIndexRef.current)) return;
     followActiveRef.current = index === activeIndexRef.current;
+    setThinkingUserOpen(null);
     setInspectedIndex(index);
-  }, [outputs]);
+  }, [outputs, reasonings]);
 
   const returnToLive = useCallback(() => {
     if (activeIndexRef.current < 0) return;
     followActiveRef.current = true;
+    setThinkingUserOpen(null);
     setInspectedIndex(activeIndexRef.current);
   }, []);
 
@@ -674,12 +850,65 @@ export function BatchRunDialog({
           </label>
         </div>
       </div>
+
+      <div class="batch-section">
+        <div class="batch-section-head">
+          <span><i class="fa-solid fa-sliders-up"></i> Parameters</span>
+          <button class="btn btn-xs" type="button" onClick=${() => setShowParams(v => !v)}>
+            <i class=${`fa-solid ${showParams ? 'fa-chevron-up' : 'fa-chevron-down'}`}></i>
+            ${showParams ? 'Hide' : (isSweep ? `Sweep · ${combos.length} sets` : (Object.keys(combos[0] || {}).length ? paramsSignature(combos[0]) : 'Server defaults'))}
+          </button>
+        </div>
+
+        ${showParams && html`
+          <div class="batch-params">
+            <div class="batch-note">
+              <i class="fa-solid fa-circle-info"></i>
+              Leave blank to use the model's settings in LM Studio / your local server. One value pins it;
+              a comma-separated list sweeps it — e.g. <code>0, 0.7, 1.2</code>.
+            </div>
+            <div class="batch-param-grid">
+              ${PARAM_SPEC.map(spec => html`
+                <label class="batch-param" key=${spec.key} title=${spec.hint || ''}>
+                  <span class="batch-param-label">${spec.label}</span>
+                  <input
+                    class="form-input"
+                    type="text"
+                    placeholder=${paramPlaceholder(spec)}
+                    value=${paramText[spec.key] || ''}
+                    onInput=${(e) => setParamText(prev => ({ ...prev, [spec.key]: e.target.value }))}
+                  />
+                </label>
+              `)}
+            </div>
+            ${paramText.max_tokens && html`
+              <div class="batch-note batch-warn">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+                A thinking model can spend the whole Max Tokens budget reasoning and return nothing —
+                leave it blank unless you mean it.
+              </div>
+            `}
+            <div class="batch-note">
+              <i class="fa-solid fa-layer-group"></i>
+              ${combos.length === 1
+                ? html`One parameter set: <strong>${paramsSignature(combos[0])}</strong>`
+                : html`<strong>${combos.length}</strong> parameter sets × ${selectedCount} prompt${selectedCount === 1 ? '' : 's'}${isMulti ? ` × ${runModels.length} models` : ''} = <strong>${totalGenerations}</strong> generations`}
+            </div>
+          </div>
+        `}
+      </div>
     </div>
 
     <div class="modal-footer">
       <button class="btn" onClick=${onClose}>Cancel</button>
-      <button class="btn btn-primary btn-generate" onClick=${start} disabled=${!canRun || !hasDirectory || selectedCount === 0}>
-        <i class="fa-solid fa-play"></i> Go — run ${selectedCount} prompt${selectedCount === 1 ? '' : 's'}${isMulti ? ` × ${runModels.length} models` : ''}
+      ${scanning && html`
+        <span class="batch-opt-hint batch-scan-note" title="Reading your saved generations so Skip existing knows what has already run">
+          <i class="fa-solid fa-spinner fa-spin"></i> Checking saved generations…
+        </span>`}
+      <button class="btn btn-primary btn-generate" onClick=${start}
+        disabled=${!canRun || !hasDirectory || selectedCount === 0 || (skipExisting && scanning)}
+        title=${skipExisting && scanning ? 'Waiting for the saved-generations check, so Skip existing is accurate' : ''}>
+        <i class="fa-solid fa-play"></i> Go — run ${selectedCount} prompt${selectedCount === 1 ? '' : 's'}${isSweep ? ` × ${combos.length} sets` : ''}${isMulti ? ` × ${runModels.length} models` : ''}
       </button>
     </div>
   `;
@@ -692,18 +921,6 @@ export function BatchRunDialog({
           <div class="batch-progress-text">${doneCount} / ${runList.length} done${pauseState === 'paused'
             ? ` · paused${pauseContext?.prompt?.title ? ` before "${pauseContext.prompt.title}"` : ''}`
             : phase === 'running' && activeIndex >= 0 ? ` · running "${runList[activeIndex]?.title || ''}"` : ''}</div>
-          <div class=${`batch-stream-count ${isStreaming ? 'is-streaming' : ''}`} aria-live="polite">
-            ${!showLiveOutput
-              ? html`<i class="fa-solid fa-eye-slash"></i> Live generation hidden to reduce memory use`
-              : !viewingActive && inspectedIndex >= 0
-              ? html`<i class="fa-solid fa-eye"></i> Viewing saved output · ${displayedCharacters.toLocaleString()} chars · ${displayedTokenLabel} · ${displayedTokenRateLabel}`
-              : html`
-                <i class=${`fa-solid ${isStreaming ? 'fa-spinner fa-spin' : displayedCharacters ? 'fa-code' : 'fa-hourglass-half'}`}></i>
-                ${displayedCharacters
-                  ? `${displayedCharacters.toLocaleString()} character${displayedCharacters === 1 ? '' : 's'} streamed · ${displayedTokenLabel} · ${displayedTokenRateLabel}`
-                  : 'Waiting for the first code chunk…'}
-              `}
-          </div>
         </div>
       </div>
 
@@ -726,10 +943,14 @@ export function BatchRunDialog({
             const m = STATUS_META[it.status] || STATUS_META.queued;
             const isActive = idx === activeIndex;
             const isInspected = idx === inspectedIndex;
-            const canInspect = showLiveOutput && (!!outputs[idx] || isActive);
+            const canInspect = showLiveOutput && (!!outputs[idx] || !!reasonings[idx] || isActive);
             const canOpenFullscreen = isActive || !!outputs[idx] || !!it.savedIds?.length;
+            const rowStats = it.stats ? formatStatsLine(it.stats, { compact: true }) : null;
+            const rowThinkingTok = !rowStats && it.thinkingChars > 0 ? Math.max(1, estimatedTokenCount('x'.repeat(it.thinkingChars))) : 0;
+            const rowOutputTok = !rowStats && it.outputChars > 0 ? Math.max(1, estimatedTokenCount('x'.repeat(it.outputChars))) : 0;
             return html`
               <div
+                ref=${isActive ? activeRowRef : null}
                 class=${`batch-run-item ${m.cls} ${isActive ? 'is-active' : ''} ${isInspected ? 'is-inspected' : ''} ${canInspect ? 'is-inspectable' : ''}`}
                 key=${p.runKey || p.id}
                 role=${canInspect ? 'button' : undefined}
@@ -748,7 +969,13 @@ export function BatchRunDialog({
                 <span class="batch-run-title" title=${rowTitle(p)}>${p.title}${runIsMulti && p.modelLabel ? html`<span class="batch-run-model">${p.modelLabel}</span>` : null}</span>
                 <span class="batch-run-status">
                   ${it.status === 'healing' && it.healAttempt ? `heal ${it.healAttempt}`
-                    : it.status === 'repairing' && it.repairRound ? `Repairing · round ${it.repairRound}` : m.label}
+                    : it.status === 'repairing' && it.repairRound ? `Repairing · round ${it.repairRound}`
+                    : (!rowStats && ['generating', 'healing', 'repairing'].includes(it.status) && rowThinkingTok > 0 && rowOutputTok === 0)
+                      ? html`<span class="batch-thinking-chip"><i class="fa-solid fa-brain"></i> ~${rowThinkingTok.toLocaleString()} tok</span>`
+                      : m.label}
+                  ${!rowStats && ['generating', 'healing', 'repairing'].includes(it.status) && rowOutputTok > 0
+                    ? html`<span class="batch-row-stats">~${rowOutputTok.toLocaleString()} tok</span>` : null}
+                  ${rowStats ? html`<span class="batch-row-stats" title=${formatStatsLine(it.stats) || rowStats}>${rowStats}</span>` : null}
                   ${it.healed && it.status === 'saved' ? html` <span class="batch-healed-chip">healed</span>` : null}
                   ${canOpenFullscreen ? html`
                     <button class="batch-fullscreen-button" title="Open interactive full-screen generation"
@@ -759,7 +986,6 @@ export function BatchRunDialog({
               </div>
             `;
           })}
-          <div ref=${listEndRef}></div>
         </div>
         ${showLiveOutput
           ? html`
@@ -781,7 +1007,22 @@ export function BatchRunDialog({
               </div>
               ${displayedHtml
                 ? html`<iframe class="batch-preview-frame" sandbox="allow-scripts" srcdoc=${displayedHtml} title=${`Preview: ${inspectedTitle || 'current generation'}`}></iframe>`
-                : html`<div class="batch-preview-empty"><i class="fa-solid fa-hourglass-half"></i><span>Live preview appears here</span></div>`}
+                : html`<div class="batch-preview-empty">
+                  <i class=${`fa-solid ${isActivelyThinking ? 'fa-brain fa-fade' : 'fa-hourglass-half'}`}></i>
+                  <span>${isActivelyThinking
+                    ? `Thinking (${thinkingInfo?.estimated ? '~' : ''}${thinkingTokens.toLocaleString()} tokens)… HTML preview appears once the model starts writing`
+                    : 'Live preview appears here'}</span>
+                </div>`}
+              ${inspectedIsAgent && inspectedIndex >= 0 && html`
+                <div class="batch-agent-trace">
+                  <${AgentTrace}
+                    events=${agentEvents[inspectedIndex] || []}
+                    running=${viewingActive && isStreaming}
+                    agentLabel=${agentLabel(agentIdFromProviderId(inspectedModelProviderId))}
+                    live=${agentLive[inspectedIndex] || null}
+                    emptyText="Starting the agent…"
+                  />
+                </div>`}
             </div>`
           : html`
             <div class="batch-preview batch-preview-disabled" role="status">
@@ -797,6 +1038,33 @@ export function BatchRunDialog({
             </div>`}
       </div>
 
+      ${showLiveOutput && (displayedReasoning || isActivelyThinking) && html`
+        <details
+          class="batch-thinking-stream"
+          open=${thinkingUserOpen ?? isActivelyThinking}
+          aria-label="Model thinking stream"
+        >
+          <summary
+            class="batch-thinking-head"
+            onClick=${(e) => {
+              e.preventDefault();
+              setThinkingUserOpen(prev => !(prev ?? isActivelyThinking));
+            }}
+          >
+            <span>
+              <i class=${`fa-solid fa-brain ${isActivelyThinking ? 'fa-fade' : ''}`}></i>
+              ${isActivelyThinking ? 'Live thinking' : 'Model thinking'}${inspectedTitle ? ` · ${inspectedTitle}` : ''}
+            </span>
+            <span>
+              ${thinkingTokens > 0 ? `${thinkingInfo?.estimated ? '~' : ''}${thinkingTokens.toLocaleString()} tokens` : ''}
+              ${thinkingRate != null ? ` · ${formatTokensPerSecond(thinkingRate)}` : ''}
+              ${thinkingElapsedMs != null && thinkingElapsedMs >= 1000 ? ` · ${formatElapsed(thinkingElapsedMs)}` : ''}
+            </span>
+          </summary>
+          <pre class="batch-thinking-body" ref=${thinkingBodyRef}>${displayedReasoning || 'Model is thinking…'}</pre>
+        </details>
+      `}
+
       ${showLiveOutput && html`
         <section class="batch-code-stream" aria-label="Streaming HTML output">
           <div class="batch-code-stream-head">
@@ -809,8 +1077,8 @@ export function BatchRunDialog({
             kind="html"
             theme=${theme}
             readOnly=${true}
-            minLines=${9}
-            maxLines=${9}
+            minLines=${(displayedReasoning || isActivelyThinking) && (thinkingUserOpen ?? isActivelyThinking) ? 6 : 8}
+            maxLines=${(displayedReasoning || isActivelyThinking) && (thinkingUserOpen ?? isActivelyThinking) ? 6 : 8}
             fontSize=${12}
             followOutput=${viewingActive}
           />
@@ -818,19 +1086,50 @@ export function BatchRunDialog({
       `}
     </div>
 
-    <div class="modal-footer">
-      ${pauseState === 'paused'
-        ? html`<button class="btn btn-primary batch-resume-button" onClick=${resume}>
-            <i class="fa-solid fa-play"></i> Resume
-          </button>`
-        : html`<button class="btn batch-pause-button" onClick=${pause} disabled=${pauseState === 'pausing' || stopRef.current}
-            title="Finish the current model call, then pause before another starts">
-            <i class=${`fa-solid ${pauseState === 'pausing' ? 'fa-spinner fa-spin' : 'fa-pause'}`}></i>
-            ${pauseState === 'pausing' ? 'Pausing…' : 'Pause'}
-          </button>`}
-      <button class="btn btn-danger" onClick=${stop} disabled=${stopRef.current}>
-        <i class="fa-solid fa-stop"></i> ${stopRef.current ? 'Stopping…' : 'Stop'}
-      </button>
+    <div class="modal-footer batch-running-footer">
+      <div class=${`batch-stream-count ${isActivelyThinking ? 'is-thinking' : isStreaming ? 'is-streaming' : ''}`} aria-live="polite">
+        ${!showLiveOutput
+          ? html`
+            <i class=${`fa-solid ${isActivelyThinking ? 'fa-brain fa-fade' : 'fa-eye-slash'}`}></i>
+            <span>Live generation hidden${isActivelyThinking
+              ? ` · Thinking ${thinkingInfo?.estimated ? '~' : ''}${thinkingTokens.toLocaleString()} tokens · ${formatTokensPerSecond(thinkingRate)}${thinkingElapsedMs >= 1000 ? ` · ${formatElapsed(thinkingElapsedMs)}` : ''}`
+              : displayedCharacters > 0
+                ? ` · ${displayedTokenLabel} · ${displayedTokenRateLabel}${thinkingTokens > 0 ? ` · thought ${thinkingInfo?.estimated ? '~' : ''}${thinkingTokens.toLocaleString()} tok` : ''}`
+                : waitingElapsedMs >= 2000
+                  ? ` · Waiting ${formatElapsed(waitingElapsedMs)}`
+                  : ''}</span>
+          `
+          : !viewingActive && inspectedIndex >= 0
+          ? html`
+            <i class="fa-solid fa-eye"></i>
+            <span>Viewing saved output · ${displayedCharacters.toLocaleString()} chars · ${displayedTokenLabel} · ${displayedTokenRateLabel}${thinkingTokens > 0 ? ` · thought ${thinkingInfo?.estimated ? '~' : ''}${thinkingTokens.toLocaleString()} tok` : ''}</span>
+          `
+          : isActivelyThinking
+            ? html`
+              <i class="fa-solid fa-brain fa-fade"></i>
+              <span>Thinking · ${thinkingInfo?.estimated ? '~' : ''}${thinkingTokens.toLocaleString()} token${thinkingTokens === 1 ? '' : 's'} · ${formatTokensPerSecond(thinkingRate)}${thinkingElapsedMs >= 1000 ? ` · ${formatElapsed(thinkingElapsedMs)}` : ''}</span>
+            `
+            : html`
+              <i class=${`fa-solid ${isStreaming ? 'fa-spinner fa-spin' : displayedCharacters ? 'fa-code' : 'fa-hourglass-half'}`}></i>
+              <span>${displayedCharacters
+                ? `${displayedCharacters.toLocaleString()} character${displayedCharacters === 1 ? '' : 's'} streamed · ${displayedTokenLabel} · ${displayedTokenRateLabel}${thinkingTokens > 0 ? ` · thought ${thinkingInfo?.estimated ? '~' : ''}${thinkingTokens.toLocaleString()} tok` : ''}`
+                : `Waiting for the first code chunk…${waitingElapsedMs >= 2000 ? ` · ${formatElapsed(waitingElapsedMs)}` : ''}`}</span>
+            `}
+      </div>
+      <div class="batch-footer-actions">
+        ${pauseState === 'paused'
+          ? html`<button class="btn btn-primary batch-resume-button" onClick=${resume}>
+              <i class="fa-solid fa-play"></i> Resume
+            </button>`
+          : html`<button class="btn batch-pause-button" onClick=${pause} disabled=${pauseState === 'pausing' || stopRef.current}
+              title="Finish the current model call, then pause before another starts">
+              <i class=${`fa-solid ${pauseState === 'pausing' ? 'fa-spinner fa-spin' : 'fa-pause'}`}></i>
+              ${pauseState === 'pausing' ? 'Pausing…' : 'Pause'}
+            </button>`}
+        <button class="btn btn-danger" onClick=${stop} disabled=${stopRef.current}>
+          <i class="fa-solid fa-stop"></i> ${stopRef.current ? 'Stopping…' : 'Stop'}
+        </button>
+      </div>
     </div>
   `;
 
@@ -855,6 +1154,20 @@ export function BatchRunDialog({
             <span><strong>${summary?.repairRounds || 0}</strong> repair rounds</span>
           </div>
         ` : null}
+        ${(summary?.promptTokens != null || summary?.responseTokens != null || summary?.reasoningTokens != null || summary?.thoughtCount > 0) ? html`
+          <div class="batch-token-summary">
+            ${summary?.promptTokens != null ? html`<span><strong>${summary.promptTokens.toLocaleString()}</strong> prompt tokens</span>` : null}
+            ${summary?.responseTokens != null ? html`<span><strong>${summary.responseTokens.toLocaleString()}</strong> output tokens</span>` : null}
+            ${summary?.reasoningTokens != null ? html`<span><strong>${summary.reasoningTokens.toLocaleString()}</strong> reasoning tokens</span>` : null}
+            ${summary?.thoughtCount > 0 ? html`<span><strong>${summary.thoughtCount}</strong> thought</span>` : null}
+            ${(() => {
+              const rates = items.map(it => Number(it?.stats?.tokensPerSecond)).filter(v => Number.isFinite(v) && v > 0);
+              if (!rates.length) return null;
+              const avg = rates.reduce((a, b) => a + b, 0) / rates.length;
+              return html`<span>avg <strong>${avg.toLocaleString(undefined, { maximumFractionDigits: 1 })}</strong> tok/s</span>`;
+            })()}
+          </div>
+        ` : null}
         ${summary?.stopped ? html`<div class="batch-note"><i class="fa-solid fa-hand"></i> Run stopped early.</div>` : null}
       </div>
 
@@ -862,6 +1175,8 @@ export function BatchRunDialog({
         ${runList.map((p, idx) => {
           const it = items[idx] || { status: 'queued' };
           const m = STATUS_META[it.status] || STATUS_META.queued;
+          const rowStatsFull = formatStatsLine(it.stats);
+          const rowStatsCompact = formatStatsLine(it.stats, { compact: true });
           return html`
             <div class=${`batch-run-item ${m.cls}`} key=${p.runKey || p.id}>
               <i class=${`batch-run-icon fa ${m.icon}`}></i>
@@ -869,6 +1184,8 @@ export function BatchRunDialog({
               <span class="batch-run-status">
                 ${m.label}${it.healed ? html` <span class="batch-healed-chip">healed</span>` : null}
                 ${it.repairRound ? html` <span class="batch-healed-chip">${it.repairRound} repair${it.repairRound === 1 ? '' : 's'}</span>` : null}
+                ${p.paramsLabel ? html`<span class="batch-params-chip"><i class="fa-solid fa-sliders"></i> ${p.paramsLabel}</span>` : null}
+                ${rowStatsCompact ? html`<span class="batch-row-stats" title=${rowStatsFull || rowStatsCompact}>${rowStatsCompact}</span>` : null}
                 ${it.status === 'error' && it.message ? html`<span class="batch-run-err" title=${it.message}> — ${it.message}</span>` : null}
                 ${it.savedIds?.length ? html`
                   <button class="batch-fullscreen-button" title="Open interactive full-screen generation"

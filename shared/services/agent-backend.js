@@ -10,7 +10,7 @@ import {
 } from './generation-telemetry.js';
 
 export const AGENTS = [
-  { id: 'claude-code', label: 'Claude Code', shell: true, effort: true },
+  { id: 'claude-code', label: 'Claude Code', shell: true, models: true, effort: true },
   { id: 'codex', label: 'Codex', shell: true, models: true, effort: true },
   { id: 'antigravity', label: 'Antigravity', shell: true, models: true, effort: true },
   { id: 'grok', label: 'Grok', shell: true, models: true },
@@ -20,6 +20,38 @@ export const AGENTS = [
 ];
 
 export const AGENT_EFFORT_LEVELS = Object.freeze(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+export const AGENT_DEFAULT_EFFORTS = Object.freeze({
+  'claude-code': Object.freeze({
+    efforts: Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']),
+    defaultEffort: 'high',
+    noEffortModels: Object.freeze(['claude-haiku-4-5']),
+  }),
+  codex: Object.freeze({
+    efforts: Object.freeze(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']),
+    defaultEffort: 'medium',
+    noEffortModels: Object.freeze([]),
+  }),
+  antigravity: Object.freeze({
+    efforts: Object.freeze(['low', 'medium', 'high']),
+    defaultEffort: 'medium',
+    noEffortModels: Object.freeze([]),
+  }),
+});
+
+/**
+ * Fallback effort levels for an agent when the selected model is CLI default
+ * (''), a custom/new model not yet in the bridge's static list, or an older
+ * bridge response without per-model `efforts` metadata.
+ */
+export function fallbackAgentEfforts(agentId, modelId = '') {
+  const spec = AGENT_DEFAULT_EFFORTS[agentId];
+  if (!spec) return { efforts: [], defaultEffort: '' };
+  const clean = String(modelId || '').trim();
+  if (clean && spec.noEffortModels.includes(clean)) {
+    return { efforts: [], defaultEffort: '' };
+  }
+  return { efforts: [...spec.efforts], defaultEffort: spec.defaultEffort };
+}
 const AGENT_EFFORT_PREF_KEY = 'devtools-hub-cli-agent-efforts';
 
 function readAgentEfforts() {
@@ -211,17 +243,43 @@ export async function agentPauseSupported() {
   return (await agentBridgeFeatures()).includes('pause-resume');
 }
 
+const CLAUDE_BRIDGE_SUPPLEMENT = Object.freeze(['claude-opus-5-6', 'claude-sonnet-5-6']);
+
+/**
+ * When a long-running serve.py predates newly added Claude 5.6 default entries
+ * (it still serves `claude-opus-5-5` without `claude-opus-5-6`), merge them
+ * client-side so pickers expose them immediately without requiring a restart.
+ */
+export function supplementClaudeModelOptions(rows = []) {
+  const ids = new Set(rows.map(row => row?.id));
+  if (!ids.has('claude-opus-5-5')) return rows;
+  const missing = CLAUDE_BRIDGE_SUPPLEMENT
+    .filter(id => !ids.has(id))
+    .map(id => ({
+      id,
+      label: id,
+      efforts: [...AGENT_DEFAULT_EFFORTS['claude-code'].efforts],
+      defaultEffort: AGENT_DEFAULT_EFFORTS['claude-code'].defaultEffort,
+    }));
+  if (!missing.length) return rows;
+  const insertAt = rows.findIndex(row => row?.id === 'claude-fable-5-2' || row?.id === 'claude-opus-5-5');
+  const next = rows.slice();
+  next.splice(insertAt >= 0 ? insertAt : next.length, 0, ...missing);
+  return next;
+}
+
 export async function listAgentModelOptions(agent, { refresh = false, includeHidden = false } = {}) {
   try {
     const suffix = refresh ? '?refresh=1' : '';
     const res = await fetch(`/__agent/models/${encodeURIComponent(agent)}${suffix}`);
     if (!res.ok) return [];
     const payload = await res.json();
-    const rows = Array.isArray(payload.modelOptions)
+    const rawRows = Array.isArray(payload.modelOptions)
       ? payload.modelOptions
         .filter(option => option?.id)
         .map(option => ({ ...option, id: option.id, label: option.label || option.id }))
       : (payload.models || []).filter(Boolean).map(id => ({ id, label: id }));
+    const rows = agent === 'claude-code' ? supplementClaudeModelOptions(rawRows) : rawRows;
     // Curation applies here, once, so it reaches every picker: the provider
     // dropdown, the Forge agent chooser and the unified executor selector all
     // arrive through this one call. `includeHidden` exists for the dialog that
@@ -276,8 +334,8 @@ export function groupAgentModelOptions(options = []) {
   }));
 }
 
-/** Resolve a base model + effort, including old saved variant ids. */
-export function resolveAgentModelSelection(modelId, effort, choices = []) {
+/** Resolve a base model + effort, including old saved variant ids and CLI default/custom models. */
+export function resolveAgentModelSelection(modelId, effort, choices = [], agentId = '') {
   let choice = choices.find(item => item.id === modelId);
   let variantEffort = '';
   if (!choice) {
@@ -287,14 +345,16 @@ export function resolveAgentModelSelection(modelId, effort, choices = []) {
       return Boolean(hit);
     });
   }
-  const supported = choice?.efforts || [];
+  const fallback = agentId ? fallbackAgentEfforts(agentId, choice?.id ?? modelId) : { efforts: [], defaultEffort: '' };
+  const useFallback = !choice || (agentId === 'claude-code' && !(choice.efforts?.length) && !choice.fixedEffort);
+  const supported = useFallback ? fallback.efforts : (choice.efforts || []);
+  const defaultEffort = choice?.defaultEffort || fallback.defaultEffort || 'medium';
   let resolvedEffort = variantEffort
     || (AGENT_EFFORT_LEVELS.includes(effort) ? effort : '')
-    || choice?.defaultEffort
-    || 'medium';
+    || defaultEffort;
   if (supported.length && !supported.includes(resolvedEffort)) {
-    resolvedEffort = supported.includes(choice?.defaultEffort)
-      ? choice.defaultEffort
+    resolvedEffort = supported.includes(defaultEffort)
+      ? defaultEffort
       : (supported.includes('medium') ? 'medium' : supported[0]);
   }
   return { modelId: choice?.id || modelId || '', effort: resolvedEffort, supportedEfforts: supported };

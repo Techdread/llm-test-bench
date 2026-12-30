@@ -306,7 +306,29 @@ export async function ensureRoot() {
   return root;
 }
 
-async function ensureRegistry(root) {
+// Every read-modify-write of data-root.json runs under one lock. Without it,
+// a burst of first calls on a fresh data root (an app's parallel loads, plus
+// another app's ensureAppNamespace) each found the registry missing or
+// without their entry and wrote their own copy: a default registry could wipe
+// apps another call had just added, and the writers shared one temp file that
+// any of them might delete mid-write ("Failed to create swap file"). Web
+// Locks cover every tab of this origin; the promise chain is the fallback
+// (node tests, older browsers). Nothing inside the lock takes it again.
+const REGISTRY_LOCK = 'devtools-hub-data-root-registry';
+let registryChain = Promise.resolve();
+function withRegistryLock(fn) {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : null;
+  if (locks?.request) return locks.request(REGISTRY_LOCK, () => fn());
+  const run = registryChain.then(() => fn());
+  registryChain = run.catch(() => {});
+  return run;
+}
+
+function ensureRegistry(root) {
+  return withRegistryLock(() => ensureRegistryNow(root));
+}
+
+async function ensureRegistryNow(root) {
   try {
     await root.getFileHandle(REGISTRY_FILENAME);
     const reg = await readRegistry(root);
@@ -379,12 +401,14 @@ async function writeRegistryAtomic(root, registry) {
  */
 export async function updateRegistry(mutator) {
   const root = await ensureRoot();
-  const reg = await readRegistry(root);
-  const before = JSON.stringify(reg);
-  const next = (await mutator(reg)) || reg;
-  if (JSON.stringify(next) === before) return next;
-  await writeRegistryAtomic(root, next);
-  return next;
+  return withRegistryLock(async () => {
+    const reg = await readRegistry(root);
+    const before = JSON.stringify(reg);
+    const next = (await mutator(reg)) || reg;
+    if (JSON.stringify(next) === before) return next;
+    await writeRegistryAtomic(root, next);
+    return next;
+  });
 }
 
 /**

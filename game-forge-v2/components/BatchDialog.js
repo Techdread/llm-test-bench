@@ -5,13 +5,25 @@
 import { html } from 'htm/preact';
 import { useState, useEffect, useMemo } from 'preact/hooks';
 import { filterPrompts, getAllPrompts } from '../services/library.js';
-import { AGENTS, listAgentModels } from '../services/agentBackend.js';
+import {
+  AGENTS, getAgentModelEffort, groupAgentModelOptions, listAgentModelOptions, resolveAgentModelSelection,
+} from '../services/agentBackend.js';
+import { AgentEffortSelect } from '../../shared/components/AgentEffortSelect.js';
 import { TurnLimitInput } from '../../shared/forge/components/TurnLimitInput.js';
 import { DEFAULT_BATCH_OPTIONS } from '../services/batchPlan.js';
+import { normalizeGameOptions } from '../services/buildOptions.js';
+
+const ADD_ONS = [
+  { id: 'levelEditor', icon: 'fa-pen-ruler', label: 'Level editor', title: 'Every game also ships a level editor.' },
+  { id: 'sound', icon: 'fa-music', label: 'Music & sound', title: 'Every game also gets music and sound effects.' },
+  { id: 'gamepad', icon: 'fa-gamepad', label: 'Gamepad', title: 'Web games: the whole game also plays on a gamepad.' },
+  { id: 'quest', icon: 'fa-vr-cardboard', label: 'Quest 3', title: 'Web games: also playable in VR on a Quest 3. Skipped for briefs that are already VR games. A bigger job for the model.' },
+];
 
 export function BatchDialog({
   modelName, modelId, providerId,
   initialBackend = 'model', initialAgentId = 'claude-code', initialAgentModel = '',
+  initialBuildOptions = {},
   busy = false, onStart, onClose,
 }) {
   const [prompts, setPrompts] = useState([]);
@@ -23,10 +35,16 @@ export function BatchDialog({
   const [maxTurns, setMaxTurns] = useState(DEFAULT_BATCH_OPTIONS.maxTurns);
   const [breakerFailures, setBreakerFailures] = useState(DEFAULT_BATCH_OPTIONS.breakerFailures);
   const [autoResume, setAutoResume] = useState(DEFAULT_BATCH_OPTIONS.autoResume);
+  // Starts as the Build view's own ticks; changing them here is for this batch only.
+  const [addOns, setAddOns] = useState(() => {
+    const { levelEditor, sound, gamepad, quest } = normalizeGameOptions(initialBuildOptions);
+    return { levelEditor, sound, gamepad, quest };
+  });
   const [backend, setBackend] = useState(initialBackend === 'agent' ? 'agent' : 'model');
   const [agentId, setAgentId] = useState(initialAgentId || 'claude-code');
   const [agentModel, setAgentModel] = useState(initialAgentModel || '');
-  const [availableAgentModels, setAvailableAgentModels] = useState([]);
+  const [availableAgentChoices, setAvailableAgentChoices] = useState([]);
+  const [agentEffort, setAgentEffort] = useState(() => getAgentModelEffort(initialAgentId || 'claude-code', initialAgentModel || ''));
   const [starting, setStarting] = useState(false);
 
   useEffect(() => {
@@ -35,9 +53,17 @@ export function BatchDialog({
   useEffect(() => {
     if (backend !== 'agent') return;
     let live = true;
-    listAgentModels(agentId).then(models => { if (live) setAvailableAgentModels(models); });
+    listAgentModelOptions(agentId).then(options => {
+      if (live) setAvailableAgentChoices(groupAgentModelOptions(options));
+    });
     return () => { live = false; };
   }, [backend, agentId]);
+  useEffect(() => {
+    if (backend !== 'agent') return;
+    const trimmed = agentModel.trim();
+    const sel = resolveAgentModelSelection(trimmed, getAgentModelEffort(agentId, trimmed), availableAgentChoices, agentId);
+    setAgentEffort(sel.supportedEfforts.length ? sel.effort : '');
+  }, [backend, agentId, agentModel, availableAgentChoices]);
 
   const shown = useMemo(() => filterPrompts(prompts, { query }), [prompts, query]);
   const toggle = (id) => setSelected(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
@@ -58,11 +84,17 @@ export function BatchDialog({
         name,
         games: prompts.filter(p => selected.has(p.id)),
         executor: backend === 'agent'
-          ? { backend: 'agent', agentId, agentModel: agentModel.trim() || null }
+          ? {
+            backend: 'agent',
+            agentId,
+            agentModel: agentModel.trim() || null,
+            ...(agentEffort ? { agentEffort } : {}),
+          }
           : { backend: 'model', providerId, modelId, modelName: modelName || modelId },
         options: {
           skipExisting, delayMs: +delayMs || 0, maxTurns: +maxTurns || 40,
           breakerFailures: Math.max(0, +breakerFailures || 0), autoResume,
+          buildOptions: addOns,
         },
       });
     } finally {
@@ -108,8 +140,18 @@ export function BatchDialog({
                   placeholder="Use CLI default" onInput=${event => setAgentModel(event.target.value)} />
               </label>
               <datalist id="game-forge-v2-batch-agent-models">
-                ${availableAgentModels.map(model => html`<option value=${model}></option>`)}
+                ${availableAgentChoices.map(model => html`<option value=${model.id}></option>`)}
               </datalist>
+              ${selectedAgent?.effort && html`
+                <div class="gf-batch-effort" style=${{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px' }}>
+                  <span>Strength</span>
+                  <${AgentEffortSelect}
+                    agentId=${agentId}
+                    modelId=${agentModel.trim()}
+                    choices=${availableAgentChoices}
+                    onChange=${setAgentEffort}
+                  />
+                </div>`}
               <span class="gf-muted">${selectedAgent?.label || agentId} runs through the local serve.py agent bridge.</span>
             `}
           <label>
@@ -118,8 +160,17 @@ export function BatchDialog({
           </label>
         </div>
 
+        <div class="gf-batch-options" role="group" aria-label="Add to every game">
+          <span>Add to every game:</span>
+          ${ADD_ONS.map(option => html`
+            <label key=${option.id} title=${`${option.title} The brief text is unchanged; each run records it.`}>
+              <input type="checkbox" checked=${addOns[option.id]}
+                onChange=${e => setAddOns(current => ({ ...current, [option.id]: e.target.checked }))} />
+              <i class=${`fas ${option.icon}`}></i> ${option.label}
+            </label>`)}
+        </div>
         <div class="gf-batch-options">
-          <label><input type="checkbox" checked=${skipExisting} onChange=${e => setSkipExisting(e.target.checked)} /> Skip games already built by this AI executor</label>
+          <label><input type="checkbox" checked=${skipExisting} onChange=${e => setSkipExisting(e.target.checked)} /> Skip games already built by this AI executor with these add-ons</label>
           <label>Delay between games (ms) <input type="number" min="0" step="500" value=${delayMs} onInput=${e => setDelayMs(e.target.value)} /></label>
           <label>Max turns <${TurnLimitInput} value=${maxTurns} onChange=${setMaxTurns} /></label>
         </div>

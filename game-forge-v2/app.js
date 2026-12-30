@@ -6,8 +6,8 @@ import { LibraryView } from './components/LibraryView.js';
 import { BuildView } from './components/BuildView.js';
 import { IterationDialog } from './components/IterationDialog.js';
 import { revisionBrief } from './services/improvements.js';
-import { normalizeBuildOptions } from '../shared/forge/services/cgame/emgame/options.js';
-import { runBuildOptions } from './services/buildOptions.js';
+import { normalizeGameOptions, runBuildOptions, toolbarOptions } from './services/buildOptions.js';
+import { questCheckMode } from './services/questCheck.js';
 import { RunsView } from './components/RunsView.js';
 import { TerminalDialog } from './components/TerminalDialog.js';
 import { getSessionRecord, getTranscript as getTerminalTranscript } from '../shared/services/agentTerminalClient.js';
@@ -41,14 +41,20 @@ import {
   provisionProjectLibraries, withProjectLibraryBudget,
 } from './services/projectLibraries.js';
 import { createForgeKernel } from './services/forgeKernel.js';
+import { runAgentVisualCheckPass, mergeAgentDoneUsage } from '../shared/forge/services/agentVisualCheck.js';
 import { getDomainAdapter } from './adapters/registry.js';
-import { addUserPrompt, promptGameSlug, updateUserPrompt } from './services/library.js';
+import { addUserPrompt, getAllPrompts, promptGameSlug, updateUserPrompt } from './services/library.js';
 import {
   bindRunSetters, createRunCoordinator,
 } from '../shared/forge/services/runConcurrency.js';
 import { mountGenerationStatus } from '../shared/components/GenerationStatus.js';
 import { mountShowcasePlayer } from '../shared/forge/components/ShowcasePlayer.js';
 import { ForgeDemoStrip } from '../shared/forge/components/ForgeDemoStrip.js';
+import { consumeBalanceHandoff } from '../shared/forge/services/playtestContract.js';
+import {
+  addGameReference, consumeReferenceHandoff, prepareReferencePayloads, referenceSlugForGame,
+} from './services/referenceCatalogue.js';
+import { modelModalities } from '../shared/services/model-vision.js';
 
 const DOMAIN_ADAPTER = getDomainAdapter('game');
 const FORGE = createForgeKernel(DOMAIN_ADAPTER);
@@ -83,15 +89,21 @@ function App() {
   const [modelId, setModelId] = useState(sel.model);
   const [modelsLoading, setModelsLoading] = useState(false);
 
+  const loadModelsRunRef = useRef(0);
   const loadModels = useCallback(async () => {
+    const run = ++loadModelsRunRef.current;
     setModelsLoading(true);
     try {
-      const models = await modelProviders.fetchEnabledModels({ freeOnly: false });
-      setAllModels(models);
+      const models = await modelProviders.fetchEnabledModels({
+        freeOnly: false,
+        onPartial: (partial) => { if (loadModelsRunRef.current === run) setAllModels(partial); },
+      });
+      if (loadModelsRunRef.current === run) setAllModels(models);
     } catch (e) { console.warn('load models failed', e); }
-    setModelsLoading(false);
-  }, [providerId]);
-  useEffect(() => { loadModels(); }, []);
+    if (loadModelsRunRef.current === run) setModelsLoading(false);
+  }, []);
+  useEffect(() => { loadModels(); }, [loadModels, apiKeySet]);
+  useEffect(() => subscribeSuite('providers', () => { loadModels(); }), [loadModels]);
   useEffect(() => {
     if (providerId) localStorage.setItem('game-forge-v2-provider', providerId);
     if (modelId) localStorage.setItem('game-forge-v2-model', modelId);
@@ -145,12 +157,15 @@ function App() {
     try { return JSON.parse(localStorage.getItem('game-forge-v2-agent-models') || '{}'); } catch { return {}; }
   });
   const [imageAssets, setImageAssets] = useState(() => localStorage.getItem('game-forge-v2-image-assets') === 'true');
-  // Level editor + (C games) graphics API and UI library. Applied to every new
-  // run; a revision keeps its source run's graphics/UI (its code is written for them).
+  const [visualInspection, setVisualInspection] = useState(() => localStorage.getItem('game-forge-v2-visual-inspection') === 'true');
+  const [playtestHook, setPlaytestHook] = useState(() => localStorage.getItem('game-forge-v2-playtest-hook') !== 'false');
+  // Level editor, music & sound, (web games) gamepad and Quest 3, (C games)
+  // graphics API and UI library. Applied to every new run; a revision keeps its
+  // source run's graphics/UI and controls (see runBuildOptions).
   const [buildOptions, setBuildOptionsState] = useState(() => {
-    try { return normalizeBuildOptions(JSON.parse(localStorage.getItem('game-forge-v2-build-options') || '{}')); } catch { return normalizeBuildOptions({}); }
+    try { return toolbarOptions(JSON.parse(localStorage.getItem('game-forge-v2-build-options') || '{}')); } catch { return toolbarOptions(); }
   });
-  const setBuildOptions = useCallback(next => setBuildOptionsState(normalizeBuildOptions(next)), []);
+  const setBuildOptions = useCallback(next => setBuildOptionsState(normalizeGameOptions(next)), []);
   const [agentEvents, setAgentEvents] = useState([]);
   // The tokens of the block the agent is composing right now. Deliberately not
   // part of agentEvents: it is provisional, is superseded by the event that
@@ -173,6 +188,12 @@ function App() {
   const agentModel = agentModels[agentId] || '';
   const currentRunRef = useRef(null); // { gameSlug, runId }
   const runCoordinatorRef = useRef(null);
+  // Visual-guide screenshots chosen for the current game's Build / Improve run
+  // (never used by Batch mode, never bundled into the game project).
+  const [selectedRefIds, setSelectedRefIds] = useState([]);
+  const [refVersion, setRefVersion] = useState(0);
+  const selectedRefOverrideRef = useRef(null);
+  const lastRefSlugRef = useRef('');
   if (!runCoordinatorRef.current) {
     runCoordinatorRef.current = createRunCoordinator(({ activeCount, currentPauseState, currentPauseContext }) => {
       setActiveRunCount(activeCount);
@@ -199,6 +220,8 @@ function App() {
   useEffect(() => { localStorage.setItem('game-forge-v2-agent', agentId); }, [agentId]);
   useEffect(() => { localStorage.setItem('game-forge-v2-agent-models', JSON.stringify(agentModels)); }, [agentModels]);
   useEffect(() => { localStorage.setItem('game-forge-v2-image-assets', String(imageAssets)); }, [imageAssets]);
+  useEffect(() => { localStorage.setItem('game-forge-v2-visual-inspection', String(visualInspection)); }, [visualInspection]);
+  useEffect(() => { localStorage.setItem('game-forge-v2-playtest-hook', String(playtestHook)); }, [playtestHook]);
   useEffect(() => { localStorage.setItem('game-forge-v2-build-options', JSON.stringify(buildOptions)); }, [buildOptions]);
 
   // Recover a run whose agent outlived a reload. The bridge stream resumes after
@@ -337,7 +360,7 @@ function App() {
         projectHandle: recoveredProject, projectDir: bridge.projectDir,
         stack: meta.targetStack || 'web', budgets: recoveredBudgets,
         libraries: meta.libraries || meta.promptSnapshot?.libraries || [],
-        stopReason: recoveredStopReason,
+        stopReason: recoveredStopReason, questMode: questCheckMode(meta),
       }).catch(error => ({
         schemaVersion: 1, kind: 'validator', checkedAt: new Date().toISOString(),
         status: 'failed', issues: [{ severity: 'error', code: 'validator_crash', message: error.message }],
@@ -379,6 +402,11 @@ function App() {
     runCoordinatorRef.current.detachCurrent();
     currentRunRef.current = null;
     setCanPause(false);
+    const nextRefSlug = referenceSlugForGame(prompt);
+    if (nextRefSlug !== lastRefSlugRef.current) {
+      lastRefSlugRef.current = nextRefSlug;
+      setSelectedRefIds([]);
+    }
     setGame(prompt);
     setIterationRequest(null);
     setRunning(false); setSteps([]); setAgentEvents([]); setAgentLive(null); setTelemetry(null); setDoneSummary(null);
@@ -394,7 +422,7 @@ function App() {
     currentRunRef.current = null;
     setCanPause(false);
     const meta = source.meta || {};
-    setGame({
+    const nextGame = {
       id: meta.gameId || request.gameSlug,
       title: meta.gameTitle || request.gameSlug,
       era: meta.era || 'Saved run',
@@ -407,7 +435,15 @@ function App() {
       authoring: meta.promptSnapshot?.authoring || { source: 'human' },
       originalPrompt: meta.originalPrompt,
       specAdditions: meta.specAdditions,
-    });
+      ...(meta.variantOf ? { variantOf: meta.variantOf } : {}),
+      ...(meta.basedOn ? { basedOn: meta.basedOn } : {}),
+    };
+    const nextRefSlug = referenceSlugForGame(nextGame);
+    if (nextRefSlug !== lastRefSlugRef.current) {
+      lastRefSlugRef.current = nextRefSlug;
+      setSelectedRefIds([]);
+    }
+    setGame(nextGame);
     const nextBackend = request.forceBackend || meta.backend || backend;
     setBackend(nextBackend);
     if (nextBackend === 'agent' && meta.agent) {
@@ -441,7 +477,7 @@ function App() {
     await patchMeta(t.runDir, { terminal: meta, status: 'validating', validationStartedAt: new Date().toISOString() });
     const report = await FORGE.validate({
       projectHandle: t.projectHandle, projectDir: t.projectDir, stack: t.stack, budgets: t.budgets,
-      libraries: t.libraries, stopReason: 'done',
+      libraries: t.libraries, stopReason: 'done', questMode: t.questMode,
     }).catch(error => ({
       schemaVersion: 1, kind: 'validator', checkedAt: new Date().toISOString(),
       status: 'failed', issues: [{ severity: 'error', code: 'validator_crash', message: error.message }], screenshot: null,
@@ -498,8 +534,26 @@ function App() {
       setProjectHandle, setPreviewNonce, setRating, setAgentEvents, setAgentLive,
       setIterationRequest, setCanPause,
     } = bindRunSetters(lease, runUiSettersRef.current);
-    const runGame = { ...revisionBrief(game, iteration), buildOptions: runBuildOptions(buildOptions, iteration) };
+    const runGame = {
+      ...revisionBrief(game, iteration),
+      buildOptions: runBuildOptions(buildOptions, iteration),
+      playtestHook: !!playtestHook,
+    };
     const gameSlug = promptGameSlug(runGame);
+    const refSlug = referenceSlugForGame(runGame);
+    const chosenRefIds = selectedRefOverrideRef.current ?? selectedRefIds;
+    selectedRefOverrideRef.current = null;
+    let preparedRefs = { attachments: [], taskImages: [], records: [], skipped: [] };
+    if (iteration?.kind !== 'fork' && chosenRefIds.length > 0 && refSlug) {
+      try {
+        preparedRefs = await prepareReferencePayloads(refSlug, chosenRefIds);
+        if (preparedRefs.records.length) {
+          runGame.referenceGuides = preparedRefs.records;
+        }
+      } catch (refError) {
+        console.warn('[game-forge-v2] could not load visual guide references:', refError);
+      }
+    }
     const runBudgets = withProjectLibraryBudget(
       normalizeBudgets({ ...budgets, maxTurns }),
       runGame.libraries,
@@ -612,13 +666,22 @@ function App() {
         }
         : { allowed: ['external-agent.project-shell'], enforcedBy: 'serve.py bridge' },
       ...lineage,
+      ...(copied?.skipped?.length ? { copySkipped: copied.skipped } : {}),
     };
     await writeMeta(run.runDir, baseMeta);
     await writeRunArtifact(run.runDir, 'spec.json', JSON.stringify({
       schemaVersion: 1, originalPrompt: runGame.originalPrompt,
       specAdditions: runGame.specAdditions, prompt: runGame.prompt,
       watchFor: runGame.watchFor || '',
+      ...(preparedRefs.records.length ? { referenceImages: preparedRefs.records } : {}),
     }, null, 2));
+    if (preparedRefs.skipped.length) {
+      await traceAppender.append({
+        type: 'reference_warning',
+        skipped: preparedRefs.skipped,
+        timestamp: new Date().toISOString(),
+      });
+    }
 
     try {
       const provisioned = await provisionProjectLibraries(
@@ -708,6 +771,7 @@ function App() {
         setTerminalRun({
           runDir: run.runDir, runId: run.runId, gameSlug, projectHandle: run.projectHandle, projectDir,
           stack: runGame.targetStack || 'web', budgets: runBudgets, libraries: runGame.libraries,
+          questMode: questCheckMode(runGame),
           title: runGame.title || gameSlug, sessionId: null,
         });
         setTerminalOpen(true);
@@ -721,7 +785,7 @@ function App() {
       const report = await FORGE.validate({
         projectHandle: run.projectHandle, projectDir,
         stack: runGame.targetStack || 'web', budgets: runBudgets,
-        libraries: runGame.libraries, stopReason: 'done',
+        libraries: runGame.libraries, stopReason: 'done', questMode: questCheckMode(runGame),
       }).catch(error => ({
         schemaVersion: 1, kind: 'validator', checkedAt: new Date().toISOString(),
         status: 'failed', issues: [{ severity: 'error', code: 'validator_crash', message: error.message }],
@@ -778,6 +842,7 @@ function App() {
           onNotice: (notice) => setBuildError(notice.message),
           prompt: FORGE.externalAgentTask(runGame, { revisionTask }),
           projectDir,
+          ...(preparedRefs.attachments.length ? { attachments: preparedRefs.attachments } : {}),
           // Effort is stored beside the model by the toolbar picker, not folded
           // into the model id, so it has to be read back at run time.
           options: {
@@ -823,6 +888,42 @@ function App() {
         if (ac.signal.aborted) generationStopReason = 'cancelled';
         else if (!doneEvent && generationStopReason !== 'budget') generationStopReason = 'bridge_finished_without_done';
         else if (generationStopReason !== 'budget' && (doneEvent?.exitCode ?? 0) !== 0) generationStopReason = 'agent_error';
+        if (visualInspection && generationStopReason === 'done' && !ac.signal.aborted) {
+          const check = await runAgentVisualCheckPass({
+            adapter: DOMAIN_ADAPTER,
+            projectHandle: run.projectHandle,
+            projectDir,
+            runDir: run.runDir,
+            task: runGame,
+            agentId,
+            agentOptions: {
+              ...(agentModel ? { model: agentModel } : {}),
+              ...(agentEffort ? { effort: agentEffort } : {}),
+            },
+            budgets: runBudgets,
+            signal: ac.signal,
+            runAgentFn: runAgent,
+            onStart: (id) => {
+              bridgeRunId = id;
+              agentPauseSupported().then((supported) => {
+                if (!supported) return;
+                lease.setPauseHook(paused => setAgentRunPaused(id, paused));
+              }).catch(() => {});
+            },
+            onLive: setAgentLive,
+            onFilesChanged: () => { files++; setPreviewNonce(n => n + 1); },
+            onEvent: (ev) => {
+              eventLog.push(ev);
+              traceAppender.append({ backend: 'agent', bridgeRunId, index: eventLog.length - 1, event: ev, timestamp: new Date().toISOString() });
+              setAgentEvents(prev => [...prev, ev]);
+              setAgentLive(null);
+              if (ev.type === 'done' && ev.summary) setDoneSummary(ev.summary);
+            },
+          });
+          if (check?.doneEvent) doneEvent = mergeAgentDoneUsage(doneEvent, check.doneEvent);
+          if (check?.bridgeRunId) bridgeRunId = check.bridgeRunId;
+          setPreviewNonce(n => n + 1);
+        }
       } catch (e) {
         generationStopReason = ac.signal.aborted ? 'cancelled' : 'bridge_error';
         error = e.message; setBuildError(e.message); console.error('agent build failed', e);
@@ -920,6 +1021,9 @@ function App() {
           directoryHandle: run.projectHandle,
           maxTurns,
           imageAssets,
+          visualInspection,
+          runDir: run.runDir,
+          ...(preparedRefs.taskImages.length ? { taskImages: preparedRefs.taskImages } : {}),
           budgets: runBudgets,
           abortSignal: ac.signal,
           // Pause is cooperative here: the loop finishes the model call or tool
@@ -1003,7 +1107,7 @@ function App() {
         projectHandle: run.projectHandle, projectDir,
         stack: runGame.targetStack || 'web', budgets: runBudgets,
         libraries: runGame.libraries,
-        stopReason: generationStopReason,
+        stopReason: generationStopReason, questMode: questCheckMode(runGame),
       });
     } catch (validationError) {
       report = {
@@ -1035,7 +1139,7 @@ function App() {
     setRunning(false);
     setIterationRequest(null);
     lease.finish();
-  }, [game, backend, agentId, agentModel, modelId, providerId, allModels, maxTurns, imageAssets, buildOptions, budgets, iterationRequest]);
+  }, [game, backend, agentId, agentModel, modelId, providerId, allModels, maxTurns, imageAssets, visualInspection, playtestHook, buildOptions, budgets, iterationRequest, selectedRefIds]);
 
   /**
    * Heal the run on screen: copy its project into a fresh run and hand the
@@ -1146,6 +1250,73 @@ function App() {
     loadModels();
   }, [loadModels]);
 
+  // Consume a pending screenshot reference sent from Arcade Playtest Lab,
+  // saving it straight into the matched game's visual reference catalogue.
+  useEffect(() => {
+    if (!hasRoot) return;
+    const handoff = consumeReferenceHandoff();
+    if (!handoff?.imageDataUrl) return;
+    (async () => {
+      try {
+        const prompts = await getAllPrompts();
+        const rawSlug = referenceSlugForGame(handoff.target?.itemId || handoff.title || '');
+        const titleLower = String(handoff.title || '').toLowerCase();
+        const matched = prompts.find(p => referenceSlugForGame(p) === rawSlug)
+          || prompts.find(p => titleLower && titleLower.includes(String(p.title || '').toLowerCase()))
+          || null;
+        const targetGame = matched || game;
+        const targetSlug = referenceSlugForGame(targetGame || handoff.target?.itemId || handoff.title || 'reference');
+        if (!targetSlug) return;
+        const saved = await addGameReference(targetSlug, {
+          dataUrl: handoff.imageDataUrl,
+          originalName: `${targetSlug}-capture.png`,
+          label: handoff.title || 'Captured screenshot reference',
+          role: 'gameplay',
+          source: 'arcade-playtest-lab',
+          gameTitle: targetGame?.title || handoff.title || targetSlug,
+        });
+        setRefVersion(v => v + 1);
+        if (matched) {
+          lastRefSlugRef.current = targetSlug;
+          setGame(matched);
+          setSelectedRefIds([saved.id]);
+          setView('build');
+        } else if (game && referenceSlugForGame(game) === targetSlug) {
+          setSelectedRefIds(prev => (prev.includes(saved.id) ? prev : [...prev, saved.id]));
+        }
+      } catch (err) {
+        console.warn('[game-forge-v2] reference handoff could not be imported:', err);
+      }
+    })();
+  }, [hasRoot]);
+
+  const activeModelObj = allModels.find(m => m.providerId === providerId && m.modelId === modelId);
+  const activeModelSupportsImage = backend === 'agent'
+    ? true
+    : (activeModelObj ? modelModalities(activeModelObj).image !== false : true);
+
+  // Consume a pending balance handoff sent from Arcade Playtest Lab so the user
+  // lands directly in Build with an Improve iteration pre-populated.
+  useEffect(() => {
+    if (!hasRoot) return;
+    const handoff = consumeBalanceHandoff();
+    if (!handoff) return;
+    (async () => {
+      try {
+        const { runDir, projectHandle: ph } = await getRunHandles(handoff.gameSlug, handoff.runId);
+        const meta = (await readMeta(runDir)) || { gameTitle: handoff.title || handoff.gameSlug };
+        handlePrepareIteration({
+          kind: 'improve',
+          gameSlug: handoff.gameSlug,
+          requestedChange: handoff.requestedChange,
+          sources: [{ gameSlug: handoff.gameSlug, runId: handoff.runId, meta, projectHandle: ph, runDir }],
+        });
+      } catch (err) {
+        console.warn('[game-forge-v2] balance handoff could not open run:', err);
+      }
+    })();
+  }, [hasRoot, handlePrepareIteration]);
+
   return html`
     <${Toolbar}
       theme=${theme} onToggleTheme=${() => setTheme(t => t === 'dark' ? 'light' : 'dark')}
@@ -1197,6 +1368,8 @@ function App() {
           hasRoot=${hasRoot}
           onConnectRoot=${pickDirectory}
           onOpenRuns=${slug => { setRunsFocus(slug); setView('runs'); }}
+          refVersion=${refVersion}
+          onRefsChanged=${() => setRefVersion(v => v + 1)}
         />`}
       ${view === 'build' && html`
         <${BuildView}
@@ -1208,7 +1381,14 @@ function App() {
           pauseState=${pauseState} pauseContext=${pauseContext} canPause=${canPause}
           onPause=${handlePause} onResume=${handleResume}
           imageAssets=${imageAssets} onImageAssets=${setImageAssets}
+          visualInspection=${visualInspection} onVisualInspection=${setVisualInspection}
+          playtestHook=${playtestHook} onPlaytestHook=${setPlaytestHook}
+          selectedRefIds=${selectedRefIds} onSelectedRefIds=${setSelectedRefIds}
+          refVersion=${refVersion} onRefsChanged=${() => setRefVersion(v => v + 1)}
+          modelSupportsImage=${activeModelSupportsImage}
+          runDir=${currentRunRef.current?.runDir || null}
           buildOptions=${buildOptions} onBuildOptions=${setBuildOptions}
+          onRevisionControls=${controls => setIterationRequest(current => (current ? { ...current, controls } : current))}
           projectHandle=${projectHandle} previewNonce=${previewNonce}
           rating=${rating} onRate=${handleRate}
           coachPolicy=${coachPolicy} onOpenSettings=${() => setShowProviderSettings(true)} hasRoot=${hasRoot}
@@ -1244,12 +1424,23 @@ function App() {
     </div>
     ${improvement && html`<${IterationDialog}
       kind="improve" sources=${improvement.sources} validation=${improvement.validation}
+      game=${game}
+      hasRoot=${hasRoot}
+      selectedRefIds=${selectedRefIds}
+      onSelectedRefIds=${setSelectedRefIds}
+      refVersion=${refVersion}
+      onRefsChanged=${() => setRefVersion(v => v + 1)}
+      modelSupportsImage=${activeModelSupportsImage}
       suggestionOptions=${{ backend, agentId, agentModel, providerId, modelId }}
       submitLabel="Fork & improve"
       onClose=${() => setImprovement(null)}
-      onSubmit=${requestedChange => {
+      onSubmit=${(requestedChange, nextRefIds) => {
         const request = { ...improvement, requestedChange };
         iterationOverrideRef.current = request;
+        if (Array.isArray(nextRefIds)) {
+          selectedRefOverrideRef.current = nextRefIds;
+          setSelectedRefIds(nextRefIds);
+        }
         setImprovement(null);
         setIterationRequest(request);
         handleRun();
@@ -1262,6 +1453,7 @@ function App() {
         initialBackend=${backend}
         initialAgentId=${agentId}
         initialAgentModel=${agentModel}
+        initialBuildOptions=${buildOptions}
         busy=${!!batchController.runningId}
         onStart=${handleStartBatch}
         onClose=${() => setShowBatch(false)} />`}

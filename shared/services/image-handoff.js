@@ -55,6 +55,13 @@ export const IMAGE_HANDOFF_TARGETS = [
     path: '',
   },
   {
+    id: 'llm-mesh-studio',
+    label: 'LLM Mesh Studio',
+    icon: 'fa-draw-polygon',
+    description: 'Use this image as a reference for a textured polygon mesh with five levels of detail.',
+    path: '',
+  },
+  {
     id: 'understory-studio-v2',
     label: 'Understory Studio v2',
     icon: 'fa-cube',

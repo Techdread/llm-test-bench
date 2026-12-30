@@ -5,6 +5,25 @@
 import { html } from 'htm/preact';
 import { useState, useRef, useEffect, useCallback } from 'preact/hooks';
 import { getEnabledProviders } from '../services/model-providers.js';
+import { AgentEffortSelect, seedAgentModelEffort } from './AgentEffortSelect.js';
+import { groupAgentModelOptions, listAgentModelOptions } from '../services/agent-backend.js';
+
+const CLI_PREFIX = 'cli-agent:';
+const CLI_DEFAULT = '__cli_default__';
+const agentChoicesCache = new Map();
+
+function loadAgentChoices(agentId) {
+  if (!agentId) return Promise.resolve([]);
+  if (!agentChoicesCache.has(agentId)) {
+    agentChoicesCache.set(
+      agentId,
+      listAgentModelOptions(agentId)
+        .then(options => groupAgentModelOptions(options))
+        .catch(() => []),
+    );
+  }
+  return agentChoicesCache.get(agentId);
+}
 
 /**
  * @param {Object} props
@@ -16,13 +35,30 @@ import { getEnabledProviders } from '../services/model-providers.js';
  * @param {boolean} [props.loading]
  * @param {Function} [props.onSettingsClick] - Open provider settings
  * @param {string} [props.placeholder] - Trigger text while nothing is selected
+ * @param {boolean} [props.showAgentEffort=true] - Render CLI effort dropdown when a cli-agent:* provider is selected (wrappers like ExecutorModelSelector/OpenRouterIsland pass false because they render it themselves).
  */
-export function ProviderModelSelector({ models, providerId, modelId, onChange, disabled, loading, onSettingsClick, placeholder = 'Select model...' }) {
+export function ProviderModelSelector({
+  models, providerId, modelId, onChange, disabled, loading, onSettingsClick,
+  placeholder = 'Select model...', showAgentEffort = true,
+}) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [showMode, setShowMode] = useState(() => localStorage.getItem('provider-model-selector-show-mode') || 'all');
+  const [agentChoices, setAgentChoices] = useState([]);
   const containerRef = useRef(null);
   const inputRef = useRef(null);
+
+  const cliAgentId = showAgentEffort && String(providerId || '').startsWith(CLI_PREFIX)
+    ? String(providerId).slice(CLI_PREFIX.length)
+    : '';
+  const cliModelId = modelId === CLI_DEFAULT ? '' : (modelId || '');
+
+  useEffect(() => {
+    let live = true;
+    if (!cliAgentId) { setAgentChoices([]); return undefined; }
+    loadAgentChoices(cliAgentId).then(list => { if (live) setAgentChoices(list); });
+    return () => { live = false; };
+  }, [cliAgentId]);
 
   // Close on outside click
   useEffect(() => {
@@ -57,10 +93,15 @@ export function ProviderModelSelector({ models, providerId, modelId, onChange, d
   }, [open]);
 
   const handleSelect = useCallback((pId, mId) => {
+    if (showAgentEffort && String(pId || '').startsWith(CLI_PREFIX)) {
+      const id = String(pId).slice(CLI_PREFIX.length);
+      const cleanModelId = mId === CLI_DEFAULT ? '' : (mId || '');
+      loadAgentChoices(id).then(choices => seedAgentModelEffort(id, cleanModelId, choices));
+    }
     onChange(pId, mId);
     setOpen(false);
     setSearch('');
-  }, [onChange]);
+  }, [onChange, showAgentEffort]);
 
   const handleKeyDown = useCallback((e) => {
     if (e.key === 'Enter') {
@@ -98,14 +139,28 @@ export function ProviderModelSelector({ models, providerId, modelId, onChange, d
     return promptCost === 0 && completionCost === 0;
   }
 
+  // Normalize separators (`-`, `_`, `.`, `/`, `:`) within each whitespace term
+  // so searching "opus 5.6" matches "claude-opus-5-6" and "Claude Opus 5.6"
+  // without falsely matching unrelated models like "3.5...4.6" or "4-5-64k".
+  const normText = (s) => String(s || '').toLowerCase().replace(/[-_./:]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const queryMatchers = String(search || '').trim().split(/\s+/).map(normText).filter(Boolean).map((tok) => {
+    if (/\d/.test(tok) && tok.includes(' ')) {
+      const esc = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(`(?<!\\d)${esc}(?!\\d)`);
+      return (hay) => re.test(hay);
+    }
+    return (hay) => hay.includes(tok);
+  });
+
   // Group models by provider
   const allModels = (models || []).filter(m => showMode === 'all' || isFreeOpenRouterModel(m));
   const filtered = allModels.filter(m => {
-    if (!search) return true;
-    const q = search.toLowerCase();
-    return m.name.toLowerCase().includes(q)
-      || m.modelId.toLowerCase().includes(q)
-      || m.providerName.toLowerCase().includes(q);
+    if (!queryMatchers.length) return true;
+    const rawHay = `${m.providerName || ''} ${m.name || ''} ${m.modelId || ''}`.toLowerCase();
+    const rawQ = search.trim().toLowerCase();
+    if (rawHay.includes(rawQ)) return true;
+    const hay = normText(rawHay);
+    return queryMatchers.every(match => match(hay));
   });
 
   // Group by provider
@@ -133,7 +188,7 @@ export function ProviderModelSelector({ models, providerId, modelId, onChange, d
     return 'fa-network-wired';
   };
 
-  return html`
+  const selectorEl = html`
     <div class="model-selector" ref=${containerRef}>
       <button
         class="model-selector-trigger"
@@ -226,6 +281,19 @@ export function ProviderModelSelector({ models, providerId, modelId, onChange, d
           </div>
         </div>
       `}
+    </div>
+  `;
+
+  if (!cliAgentId) return selectorEl;
+  return html`
+    <div class="model-selector-inline-wrap">
+      ${selectorEl}
+      <${AgentEffortSelect}
+        agentId=${cliAgentId}
+        modelId=${cliModelId}
+        choices=${agentChoices}
+        disabled=${disabled}
+      />
     </div>
   `;
 }

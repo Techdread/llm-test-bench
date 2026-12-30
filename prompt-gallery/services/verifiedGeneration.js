@@ -40,11 +40,15 @@ function compactSandbox(status) {
 function telemetryTotals(calls, startedAt) {
   const prompt = calls.map(call => call.usage?.promptTokens).filter(Number.isFinite);
   const response = calls.map(call => call.usage?.responseTokens ?? call.usage?.completionTokens).filter(Number.isFinite);
+  const reasoning = calls.map(call => call.usage?.reasoningTokens).filter(Number.isFinite);
   const costs = calls.map(call => call.usage?.estimatedCost).filter(Number.isFinite);
+  const thought = calls.some(call => call.stats?.thought || (call.usage?.reasoningTokens ?? 0) > 0);
   return {
     calls,
     promptTokens: prompt.length ? prompt.reduce((sum, n) => sum + n, 0) : null,
     responseTokens: response.length ? response.reduce((sum, n) => sum + n, 0) : null,
+    reasoningTokens: reasoning.length ? reasoning.reduce((sum, n) => sum + n, 0) : null,
+    thought,
     estimatedCost: costs.length ? costs.reduce((sum, n) => sum + n, 0) : null,
     durationMs: Date.now() - startedAt,
   };
@@ -89,12 +93,14 @@ export async function runVerifiedGeneration({ promptItem, model, options, deps, 
           usage: {
             promptTokens: nullableNumber(stats.promptTokens),
             responseTokens: nullableNumber(stats.responseTokens ?? stats.completionTokens),
+            reasoningTokens: nullableNumber(stats.reasoningTokens ?? stats.estimatedReasoningTokens),
             estimatedCost: nullableNumber(stats.estimatedCost ?? stats.cost),
           },
+          stats: Object.keys(stats).length ? stats : null,
           outcome: 'ok', attempt,
         });
         if (checkStop(`${role}_after`)) return { stopped: true };
-        return { value };
+        return { value, stats: Object.keys(stats).length ? stats : null };
       } catch (error) {
         lastError = error;
         calls.push({
@@ -173,6 +179,9 @@ export async function runVerifiedGeneration({ promptItem, model, options, deps, 
       verification,
       derivedFrom: previousSaved?.variantKey || '',
       repairRound: candidate.round,
+      params: promptItem.params,
+      stats: candidate.stats || null,
+      thinking: candidate.thinking || '',
     });
     previousSaved = saved || null;
     if (saved?.id) savedIds.push(saved.id);
@@ -187,13 +196,20 @@ export async function runVerifiedGeneration({ promptItem, model, options, deps, 
 
   emit({ type: 'state', status: 'generating', phase: 'generating' });
   let generated;
+  let generatedStats = null;
+  let generatedThinking = '';
   try {
     const response = await callRole('generator', deps.generate, {
-      prompt: promptItem.prompt, promptItem, checklist, model,
+      prompt: promptItem.prompt, promptItem, checklist, model, params: promptItem.params,
       onChunk: html => emit({ type: 'chunk', html }),
+      onReasoning: text => {
+        generatedThinking = String(text || '');
+        emit({ type: 'reasoning', text: generatedThinking });
+      },
     });
     if (response.stopped) return { status: 'stopped', stopReason: 'stopped', savedIds, candidates, checklist, telemetry: telemetryTotals(calls, startedAt) };
     generated = resultValue(response.value, ['html', 'text', 'content', 'response']);
+    generatedStats = response.stats || null;
   } catch (error) {
     return { status: 'generation_error', stopReason: 'generation_error', error, savedIds, candidates, checklist, telemetry: telemetryTotals(calls, startedAt) };
   }
@@ -201,6 +217,7 @@ export async function runVerifiedGeneration({ promptItem, model, options, deps, 
 
   let current = await verifyCandidate(generated, 0);
   if (!current) return { status: 'stopped', stopReason: 'stopped', savedIds, candidates, checklist, telemetry: telemetryTotals(calls, startedAt) };
+  current = { ...current, stats: generatedStats, thinking: generatedThinking };
   const originalStopReason = current.verdict.status === 'failed' && opts.maxRepairRounds === 0
     ? 'budget' : current.verdict.status;
   try { await saveCandidate(current, originalStopReason); }
@@ -219,15 +236,22 @@ export async function runVerifiedGeneration({ promptItem, model, options, deps, 
   for (let round = 1; round <= opts.maxRepairRounds; round++) {
     emit({ type: 'state', status: 'repairing', phase: `repairing_${round}`, round });
     let repaired;
+    let repairedStats = null;
+    let repairedThinking = '';
     try {
       const response = await callRole('repairer', deps.repair, {
         promptItem, checklist, html: current.html, sandbox: current.sandbox,
         failedChecks: unresolvedMustChecks(checklist, current.audit),
-        repairTasks: current.audit.repairTasks || [], model,
+        repairTasks: current.audit.repairTasks || [], model, params: promptItem.params,
         onChunk: html => emit({ type: 'chunk', html }),
+        onReasoning: text => {
+          repairedThinking = String(text || '');
+          emit({ type: 'reasoning', text: repairedThinking });
+        },
       });
       if (response.stopped) return { status: 'stopped', stopReason: 'stopped', savedIds, candidates, checklist, telemetry: telemetryTotals(calls, startedAt) };
       repaired = resultValue(response.value, ['html', 'text', 'content', 'response']);
+      repairedStats = response.stats || null;
     } catch (error) {
       return { status: 'repair_error', stopReason: 'repair_error', error, savedIds, candidates, checklist, telemetry: telemetryTotals(calls, startedAt) };
     }
@@ -236,6 +260,7 @@ export async function runVerifiedGeneration({ promptItem, model, options, deps, 
     const identical = htmlHash(repaired) === previousHash;
     current = await verifyCandidate(repaired, round);
     if (!current) return { status: 'stopped', stopReason: 'stopped', savedIds, candidates, checklist, telemetry: telemetryTotals(calls, startedAt) };
+    current = { ...current, stats: repairedStats, thinking: repairedThinking };
     const failedIds = unresolvedMustChecks(checklist, current.audit).map(check => check.id).sort();
     const sandboxFailed = !!(current.sandbox?.timedOut || current.sandbox?.errors?.length);
     const unchangedFailures = failedIds.join('|') === previousFailedIds.join('|') && !(previousSandboxFailed && !sandboxFailed);

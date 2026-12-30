@@ -441,7 +441,7 @@ export async function validateNativeProject(projectDir, stack, { maxNativeSecond
 }
 
 export async function validateProject({
-  projectHandle, projectDir, stack = 'web', budgets, stopReason, libraries = [],
+  projectHandle, projectDir, stack = 'web', budgets, stopReason, libraries = [], questMode = null,
 }) {
   const isWeb = !stack || String(stack).toLowerCase() === 'web';
   // A C project whose manifest names (or infers) the in-browser runtime is
@@ -466,6 +466,14 @@ export async function validateProject({
     const integrity = await projectLibraryValidationIssues(projectHandle, libraries);
     report.libraryIntegrity = integrity.records;
     report.issues.push(...integrity.issues);
+    report.status = statusFromIssues(report.issues);
+  }
+  // Asked for Quest 3 (or a VR brief): play it on the simulated headset too.
+  if (isWeb && questMode && report.structure?.entry) {
+    const { runQuestCheck } = await import('./questCheck.js');
+    const { issues: found, ...quest } = await runQuestCheck(projectHandle, { mode: questMode, manifest: report.projectManifest });
+    report.quest = quest;
+    report.issues.push(...found);
     report.status = statusFromIssues(report.issues);
   }
   if (stopReason && stopReason !== 'done') {

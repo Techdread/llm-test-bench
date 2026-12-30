@@ -6,6 +6,7 @@ import { RatingWidget } from './RatingWidget.js';
 import { promptSetLabel } from '../services/library.js';
 import { downloadGenerationsZip, describeHtmlZip } from './DownloadHtmlDialog.js';
 import { runZipName, runsZipName } from '../services/htmlDownload.js';
+import { formatStatsLine } from '../services/batchMetrics.js';
 
 // Core is the default, so it stays quiet; any other set is called out.
 function SetBadge({ promptSet }) {
@@ -37,7 +38,7 @@ export function gridShape(n) {
 // Full-page Past Runs browser. Every batch run is rebuilt from the generations
 // already loaded in the gallery, listed here, and can be opened on its own
 // (single review) or checked to compare side by side, one prompt at a time.
-export function RunsView({ generations, hasDirectory, onPickDirectory, onOpen, onRefresh, onMerge, onRate, addToast, initialRunId, onRouteRun, loadHtml }) {
+export function RunsView({ generations, hasDirectory, onPickDirectory, onOpen, onRefresh, onMerge, onRate, addToast, initialRunId, onRouteRun, loadHtml, loadThinking }) {
   const [mode, setMode] = useState('list');               // list | single | compare
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [singleId, setSingleId] = useState(null);
@@ -229,6 +230,7 @@ export function RunsView({ generations, hasDirectory, onPickDirectory, onOpen, o
     subtitle: it.genTitle || extractGenTitle(pageOf(it)),
     prompt: it.prompt,
     html: pageOf(it),
+    hasThinking: !!it.hasThinking,
     icon: it.hasHtml ? 'fa-solid fa-circle-check' : 'fa-solid fa-triangle-exclamation',
     cls: it.hasHtml ? 'ok' : 'error',
     label: 'Saved',
@@ -272,7 +274,7 @@ export function RunsView({ generations, hasDirectory, onPickDirectory, onOpen, o
             <i class=${`fa-solid ${zipping ? 'fa-spinner fa-spin' : 'fa-file-zipper'}`}></i> ${zipping || 'Download ZIP'}
           </button>
         </div>
-        <${BatchReview} rows=${singleRows} resetKey=${singleRun.id} onOpen=${onOpen} onRate=${onRate} />
+        <${BatchReview} rows=${singleRows} resetKey=${singleRun.id} onOpen=${onOpen} onRate=${onRate} loadThinking=${loadThinking} />
       </div>
     `;
   }
@@ -423,13 +425,7 @@ function CompareRuns({ compareRuns, pageOf, loadingPages, onBack, onOpen, onRate
     ? { gridTemplateColumns: `repeat(${shape.cols}, minmax(0, 1fr))`, gridAutoRows: '260px' }
     : { gridTemplateColumns: `repeat(${shape.cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${shape.rows}, minmax(0, 1fr))` };
 
-  const statsBits = (s) => {
-    if (!s) return null;
-    const bits = [];
-    if (s.tokensPerSecond != null) bits.push(`${s.tokensPerSecond} tok/s`);
-    if (s.thought) bits.push('thought');
-    return bits.length ? bits.join(' · ') : null;
-  };
+  const statsBits = (s) => formatStatsLine(s, { compact: true });
 
   return html`
     <div class="runs-view">

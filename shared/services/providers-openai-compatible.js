@@ -320,7 +320,7 @@ async function postChat(provider, body, { stream = false, signal, timeouts = {},
 }
 
 /** Stream a standard system/user completion. */
-export async function streamChat({ provider, modelId, systemPrompt, userPrompt, onChunk, params, onStats, telemetry }) {
+export async function streamChat({ provider, modelId, systemPrompt, userPrompt, onChunk, onReasoning, params, onStats, signal, telemetry }) {
   const stats = createRunStats(undefined, telemetry);
   let body = applyParams({
     model: modelId,
@@ -329,7 +329,7 @@ export async function streamChat({ provider, modelId, systemPrompt, userPrompt, 
   }, params, PROVIDER_TYPE);
   if (onChunk) body = withUsageReporting(body, PROVIDER_TYPE);
 
-  const call = await postChat(provider, body, { stream: !!onChunk, telemetry });
+  const call = await postChat(provider, body, { stream: !!onChunk, signal, telemetry });
   const { res } = call;
   if (!res.ok) {
     call.release();
@@ -340,7 +340,11 @@ export async function streamChat({ provider, modelId, systemPrompt, userPrompt, 
     try {
       const data = await res.json();
       const message = data.choices?.[0]?.message;
-      if (message?.reasoning_content) stats.markReasoning();
+      const reasoning = message?.reasoning_content || message?.reasoning || '';
+      if (reasoning) {
+        stats.markReasoning(reasoning);
+        onReasoning?.(reasoning);
+      }
       stats.setFinishReason(data.choices?.[0]?.finish_reason);
       stats.setUsage(data.usage);
       onStats?.(stats.finish());
@@ -350,16 +354,17 @@ export async function streamChat({ provider, modelId, systemPrompt, userPrompt, 
     }
   }
 
-  return readStreamingResponse(call, provider, onChunk, onStats, stats);
+  return readStreamingResponse(call, provider, onChunk, onStats, stats, { onReasoning });
 }
 
-async function readStreamingResponse(call, provider, onChunk, onStats, stats, { returnResponse = false } = {}) {
+async function readStreamingResponse(call, provider, onChunk, onStats, stats, { returnResponse = false, onReasoning = null } = {}) {
   const { res, arm = () => {}, release = () => {}, signal } = call;
   const reader = res.body?.getReader();
   if (!reader) { release(); throw providerError(provider, 'Response has no readable body'); }
   const decoder = new TextDecoder();
   let buffer = '';
   let full = '';
+  let reasoningFull = '';
   let finishReason = null;
   let answeredBy = null;
   let usage = null;
@@ -380,7 +385,12 @@ async function readStreamingResponse(call, provider, onChunk, onStats, stats, { 
         const choice = event.parsed?.choices?.[0] || {};
         const delta = choice.delta || {};
         if (choice.finish_reason) { finishReason = choice.finish_reason; stats.setFinishReason(finishReason); }
-        if (delta.reasoning_content) stats.markReasoning();
+        const reasoningDelta = delta.reasoning_content || delta.reasoning || '';
+        if (reasoningDelta) {
+          stats.markReasoning(reasoningDelta);
+          reasoningFull += reasoningDelta;
+          onReasoning?.(reasoningFull);
+        }
         if (delta.tool_calls) {
           call.telemetry?.mark('firstTool');
           delta.tool_calls.forEach(part => addToolCallDelta(toolCallParts, part));

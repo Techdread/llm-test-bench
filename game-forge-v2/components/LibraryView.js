@@ -1,4 +1,5 @@
 import { html } from 'htm/preact';
+import { CopyTextButton } from '../../shared/components/CopyTextButton.js';
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { ProviderModelSelector } from '../../shared/components/ProviderModelSelector.js';
 import {
@@ -10,8 +11,9 @@ import {
   getAllPrompts, filterPrompts, softDelete, addUserPrompt, groupPromptVariants,
   promptGameSlug, promptRunCounts, savePromptEdit,
   listHiddenPrompts, restorePrompt,
-  downloadPromptLibrary, exportPromptLibrary, importPromptLibrary, loadSeeds,
+  downloadPromptLibrary, exportPromptLibrary, importGameDesigns, importPromptLibrary, loadSeeds,
 } from '../services/library.js';
+import { guideWithTitles, parseDesignFile } from '../services/gameDesignImport.js';
 import { PROMPT_LEVELS, levelsFor, loadPromptLevels } from '../services/promptLevels.js';
 import { listGames } from '../services/runStore.js';
 import { getAllLanes, laneLabel } from '../services/lanes.js';
@@ -22,8 +24,10 @@ import {
 import { normalizeLibraryIds } from '../services/projectLibraries.js';
 import {
   FALLBACK_PROMPT_CATEGORIES, FALLBACK_PROMPT_COLLECTIONS,
-  loadPromptTaxonomyRegistry, normalizePromptTaxonomy, promptFacetValues,
+  PROMPT_PLATFORMS, loadPromptTaxonomyRegistry, normalizePromptTaxonomy, promptFacetValues,
 } from '../services/promptCategories.js';
+import { listReferenceCounts, referenceSlugForGame } from '../services/referenceCatalogue.js';
+import { ReferenceCatalogueModal } from './ReferenceCataloguePanel.js';
 
 /**
  * "12 runs" for a prompt, and a way in.
@@ -47,7 +51,7 @@ function RunCountBadge({ prompt, counts, onOpenRuns }) {
 
 export function LibraryView({
   onBuild, models = [], providerId, modelId, modelsLoading, onProviderSettings,
-  hasRoot, onConnectRoot, onOpenRuns,
+  hasRoot, onConnectRoot, onOpenRuns, refVersion = 0, onRefsChanged = null,
 }) {
   const [prompts, setPrompts] = useState([]);
   const [taxonomy, setTaxonomy] = useState({
@@ -56,6 +60,8 @@ export function LibraryView({
   });
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState(null);
+  const [subcategory, setSubcategory] = useState(null);
+  const [platform, setPlatform] = useState(null);
   const [collection, setCollection] = useState(null);
   const [stack, setStack] = useState(null);
   const [tag, setTag] = useState(null);
@@ -75,7 +81,15 @@ export function LibraryView({
   // level each card is showing (Sketch unless the user picked another).
   const [levelsByBase, setLevelsByBase] = useState(() => new Map());
   const [levelChoice, setLevelChoice] = useState({});
+  const [refCounts, setRefCounts] = useState(() => new Map());
+  const [managingRefsFor, setManagingRefsFor] = useState(null);
   const importRef = useRef(null);
+
+  const reloadRefCounts = async () => {
+    try {
+      setRefCounts(await listReferenceCounts());
+    } catch { setRefCounts(new Map()); }
+  };
 
   const reload = async () => {
     try {
@@ -92,6 +106,10 @@ export function LibraryView({
     listGames().then(setGames).catch(() => setGames([]));
     loadSeeds().then(seeds => loadPromptLevels(seeds)).then(setLevelsByBase).catch(() => {});
   }, []);
+  useEffect(() => {
+    if (hasRoot) reloadRefCounts();
+    else setRefCounts(new Map());
+  }, [hasRoot, refVersion]);
 
   const toggleExpanded = id => setExpanded(current => {
     const next = new Set(current);
@@ -106,15 +124,48 @@ export function LibraryView({
     } catch (error) { setMessage(`Export failed: ${error.message}`); }
   };
 
+  // Two kinds of file: a library exported from here, or a plain list of game
+  // designs from another AI. Several can be picked at once; one bad file or
+  // game never stops the rest.
   const importLibrary = async event => {
-    const file = event.target.files?.[0];
+    const files = [...(event.target.files || [])];
     event.target.value = '';
-    if (!file) return;
+    if (!files.length) return;
+    const added = [];
+    const notes = [];
+    for (const file of files) {
+      try {
+        const payload = parseDesignFile(await file.text());
+        if (payload?.kind === 'game-forge-prompt-library') {
+          await importPromptLibrary(payload);
+          notes.push(`${file.name}: imported the exported library.`);
+          continue;
+        }
+        const result = await importGameDesigns(payload);
+        added.push(...result.added);
+        for (const problem of result.problems) notes.push(`Not added: ${problem.title} (${problem.reason})`);
+      } catch (error) { notes.push(`${file.name}: ${error.message}`); }
+    }
+    await reload();
+    setMessage([
+      added.length ? `Added ${added.length} game${added.length === 1 ? '' : 's'}: ${added.join(', ')}.` : 'No new games were added.',
+      ...notes,
+    ].join('\n'));
+  };
+
+  const downloadGuide = async () => {
     try {
-      await importPromptLibrary(JSON.parse(await file.text()));
-      await reload();
-      setMessage(`Imported prompt library from ${file.name}.`);
-    } catch (error) { setMessage(`Import failed: ${error.message}`); }
+      const response = await fetch(new URL('../GAME-DESIGN-GUIDE.md', import.meta.url));
+      if (!response.ok) throw new Error(`the guide did not load (${response.status})`);
+      const text = guideWithTitles(await response.text(), [...prompts, ...hidden]);
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = 'game-design-guide.md';
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setMessage('Downloaded the guide. Give it to another AI, save its answer as a .json file, then press Import.');
+    } catch (error) { setMessage(`Guide failed: ${error.message}`); }
   };
 
   // A level the user has edited lives in the custom layer under the level's
@@ -156,8 +207,22 @@ export function LibraryView({
   const facets = promptFacetValues(gridPrompts);
   const categoryMap = new Map(taxonomy.categories.map(item => [item.id, item]));
   const collectionMap = new Map(taxonomy.collections.map(item => [item.id, item]));
+  const pickGenre = (nextCategory, nextSubcategory = null) => {
+    setCategory(nextCategory);
+    setSubcategory(nextSubcategory);
+  };
+  // Counted the way the grid shows them: lanes sit under their parent's card.
+  const countable = flat ? gridPrompts : groupPromptVariants(gridPrompts).bases;
+  const genreCount = (id, sub = null) => countable
+    .filter(prompt => prompt.category === id && (!sub || prompt.subcategory === sub)).length;
+  const subgenres = (categoryMap.get(category)?.subcategories || []).filter(item => genreCount(category, item.id));
+  const genreLabel = prompt => {
+    const genre = categoryMap.get(prompt.category);
+    const sub = genre?.subcategories?.find(item => item.id === prompt.subcategory);
+    return `${genre?.title || prompt.category}${sub ? ` · ${sub.title}` : ''}`;
+  };
   const filtered = filterPrompts(gridPrompts, {
-    query, tag, category, collection, stack, library: libraryId, kind,
+    query, tag, category, subcategory, platform, collection, stack, library: libraryId, kind,
   });
   // The strip under a card always shows that game's complete lane set, so it is
   // built from every prompt rather than from the filtered results — otherwise a
@@ -172,7 +237,7 @@ export function LibraryView({
   const shown = showFlat ? laneFiltered : groupPromptVariants(laneFiltered).bases;
   const laneFacet = [...new Set(prompts.map(prompt => prompt.derivation?.laneId).filter(Boolean))].sort();
   const runCounts = promptRunCounts([...prompts, ...levelPrompts.filter(level => !promptById.has(level.id))], games);
-  const activeFilters = [category, collection, stack, tag, lane, libraryId, kind].filter(Boolean).length;
+  const activeFilters = [category, subcategory, platform, collection, stack, tag, lane, libraryId, kind].filter(Boolean).length;
 
   return html`
     <div class="gf-library">
@@ -184,22 +249,40 @@ export function LibraryView({
           title="Derive library variants of the filtered prompts">
           <i class="fas fa-code-branch"></i> Create variants
         </button>
-        <button class="gf-btn" onClick=${() => importRef.current?.click()}><i class="fas fa-file-import"></i> Import</button>
+        <button class="gf-btn" onClick=${downloadGuide}
+          title="A guide to give another AI, so it writes game designs you can import here">
+          <i class="fas fa-file-lines"></i> AI guide
+        </button>
+        <button class="gf-btn" title="Game designs from another AI, or a library exported from here"
+          onClick=${() => importRef.current?.click()}><i class="fas fa-file-import"></i> Import</button>
         <button class="gf-btn" onClick=${exportLibrary}><i class="fas fa-file-export"></i> Export</button>
-        <input ref=${importRef} type="file" accept="application/json,.json" hidden onChange=${importLibrary} />
+        <input ref=${importRef} type="file" multiple accept="application/json,.json,.txt,.md" hidden onChange=${importLibrary} />
       </div>
-      <nav class="gf-categorybar" aria-label="Prompt categories">
-        <button class=${`gf-category ${!category ? 'active' : ''}`} onClick=${() => setCategory(null)}>
-          <i class="fas fa-layer-group"></i><span>All</span><small>${prompts.length}</small>
+      <nav class="gf-categorybar" aria-label="Genres">
+        <button class=${`gf-category ${!category ? 'active' : ''}`} aria-pressed=${category ? 'false' : 'true'}
+          onClick=${() => pickGenre(null)}>
+          <i class="fas fa-layer-group"></i><span>All</span><small>${countable.length}</small>
         </button>
         ${taxonomy.categories.filter(item => facets.categories.includes(item.id)).map(item => html`
           <button class=${`gf-category ${category === item.id ? 'active' : ''}`}
-            onClick=${() => setCategory(category === item.id ? null : item.id)}>
+            aria-pressed=${category === item.id ? 'true' : 'false'}
+            onClick=${() => pickGenre(category === item.id ? null : item.id)}>
             <i class=${`fas ${item.icon || 'fa-gamepad'}`}></i><span>${item.title}</span>
-            <small>${prompts.filter(prompt => prompt.category === item.id).length}</small>
+            <small>${genreCount(item.id)}</small>
           </button>`)}
       </nav>
-      ${(category === 'vr' || collection === 'quest-vr') && html`
+      ${subgenres.length > 0 && html`
+        <nav class="gf-subgenrebar" aria-label=${`Subgenres of ${categoryMap.get(category)?.title}`}>
+          <button class=${`gf-chip ${!subcategory ? 'active' : ''}`} aria-pressed=${subcategory ? 'false' : 'true'}
+            onClick=${() => setSubcategory(null)}>All ${categoryMap.get(category)?.title}</button>
+          ${subgenres.map(item => html`
+            <button key=${item.id} class=${`gf-chip ${subcategory === item.id ? 'active' : ''}`}
+              aria-pressed=${subcategory === item.id ? 'true' : 'false'}
+              onClick=${() => setSubcategory(subcategory === item.id ? null : item.id)}>
+              ${item.title} <small>${genreCount(category, item.id)}</small>
+            </button>`)}
+        </nav>`}
+      ${(platform === 'vr' || collection === 'quest-vr') && html`
         <p class="gf-vr-intro">
           <i class="fas fa-vr-cardboard"></i> Build for Quest 3 Browser VR.
           These briefs include tracked controllers, in-world menus and desktop controls.
@@ -207,6 +290,12 @@ export function LibraryView({
           Each generated game still needs a headset playtest.
         </p>`}
       <div class="gf-facetbar">
+        <label>Platform
+          <select value=${platform || ''} onChange=${event => setPlatform(event.target.value || null)}>
+            <option value="">All platforms</option>
+            ${PROMPT_PLATFORMS.filter(item => facets.platforms.includes(item.id)).map(item => html`<option value=${item.id}>${item.title}</option>`)}
+          </select>
+        </label>
         <label>Collection
           <select value=${collection || ''} onChange=${event => setCollection(event.target.value || null)}>
             <option value="">All collections</option>
@@ -255,7 +344,7 @@ export function LibraryView({
         <span class="gf-result-count">${shown.length} prompt${shown.length === 1 ? '' : 's'}</span>
         ${activeFilters > 0 && html`
           <button class="gf-btn" onClick=${() => {
-            setCategory(null); setCollection(null); setStack(null);
+            pickGenre(null); setPlatform(null); setCollection(null); setStack(null);
             setTag(null); setLane(null); setLibraryId(null); setKind(null);
           }}>
             <i class="fas fa-filter-circle-xmark"></i> Clear filters
@@ -282,7 +371,10 @@ export function LibraryView({
         ${shown.map(p => html`
           <div class="gf-card" key=${p.id}>
             <div class="gf-card-head">
-              <span class="gf-category-badge"><i class=${`fas ${categoryMap.get(p.category)?.icon || 'fa-box-archive'}`}></i> ${categoryMap.get(p.category)?.title || p.category}</span>
+              <button class="gf-category-badge" title="Show only this kind of game"
+                onClick=${() => pickGenre(p.category, p.subcategory || null)}>
+                <i class=${`fas ${categoryMap.get(p.category)?.icon || 'fa-box-archive'}`}></i> ${genreLabel(p)}
+              </button>
               <span class="gf-era">${p.era}</span>
               ${p.source === 'user' && html`<span class="gf-era gf-user">custom</span>`}
               ${p.source === 'user' && html`<span class="gf-era">v${p.promptVersion || 1}</span>`}
@@ -313,6 +405,18 @@ export function LibraryView({
                 title=${levelOf(p) === p ? `Build ${p.title}` : `Build the ${PROMPT_LEVELS.find(level => level.id === levelOf(p).level)?.label} of ${levelOf(p).title}`}>
                 <i class="fas fa-hammer"></i> Build
               </button>
+              ${(() => {
+                const count = refCounts.get(referenceSlugForGame(p)) || 0;
+                return html`
+                  <button class=${`gf-btn gf-ref-card-btn ${count > 0 ? 'has-refs' : ''}`}
+                    onClick=${() => setManagingRefsFor(p)}
+                    title=${count > 0
+                      ? `${count} visual guide screenshot${count === 1 ? '' : 's'} saved for ${p.title} — click to manage`
+                      : `Build a visual reference screenshot catalogue for ${p.title}`}>
+                    <i class="fas fa-images"></i>${count > 0 ? ` ${count}` : ''}
+                  </button>`;
+              })()}
+              <${CopyTextButton} text=${levelOf(p).prompt} className="gf-icon-btn" title="Copy prompt text" />
               <button class="gf-icon-btn" onClick=${() => setEditing(levelOf(p))}
                 title=${p.source === 'seed'
                   ? 'Edit this curated prompt. It is copied into your library as version 1 and your change is saved as version 2 — the original wording is never lost.'
@@ -345,6 +449,7 @@ export function LibraryView({
                     <button class="gf-btn gf-primary" onClick=${() => onBuild(variant)}>
                       <i class="fas fa-hammer"></i> Build
                     </button>
+                    <${CopyTextButton} text=${variant.prompt} className="gf-icon-btn" title="Copy prompt text" />
                     <button class="gf-icon-btn" title="Edit as a new prompt version" onClick=${() => setEditing(variant)}>
                       <i class="fas fa-pen"></i>
                     </button>
@@ -382,6 +487,13 @@ export function LibraryView({
           await reload();
         }}
       />`}
+      ${managingRefsFor && html`<${ReferenceCatalogueModal}
+        game=${managingRefsFor}
+        hasRoot=${hasRoot}
+        refVersion=${refVersion}
+        onRefsChanged=${() => { reloadRefCounts(); onRefsChanged?.(); }}
+        onClose=${() => { setManagingRefsFor(null); reloadRefCounts(); }}
+      />`}
       ${sweeping && html`<${VariantSweepDialog}
         prompts=${groupPromptVariants(filtered).bases}
         existing=${prompts}
@@ -411,6 +523,8 @@ function AddDialog({
   const initialTaxonomy = normalizePromptTaxonomy(initial || {});
   const [category, setCategory] = useState(initialTaxonomy.category);
   const [subcategory, setSubcategory] = useState(initialTaxonomy.subcategory);
+  const genres = taxonomy?.categories || FALLBACK_PROMPT_CATEGORIES;
+  const subgenreOptions = genres.find(item => item.id === category)?.subcategories || [];
   const [collections, setCollections] = useState(initialTaxonomy.collections.join(', '));
   const [libraries, setLibraries] = useState(() => normalizeLibraryIds(initial?.libraries));
   const [tags, setTags] = useState((initial?.tags || []).join(', '));
@@ -629,6 +743,19 @@ function AddDialog({
     authoring,
   });
 
+  const genreFields = () => html`
+    <label>Genre
+      <select value=${category} onChange=${e => { setCategory(e.target.value); setSubcategory(''); }}>
+        ${genres.map(item => html`<option value=${item.id}>${item.id === 'uncategorized' ? 'Choose for me' : item.title}</option>`)}
+      </select>
+    </label>
+    <label>Subgenre
+      <select value=${subcategory} onChange=${e => setSubcategory(e.target.value)} disabled=${!subgenreOptions.length}>
+        <option value="">Choose for me</option>
+        ${subgenreOptions.map(item => html`<option value=${item.id}>${item.title}</option>`)}
+      </select>
+    </label>`;
+
   const fullFields = () => html`
     <div class="gf-prompt-fields">
       <label>Title<input value=${title} onInput=${e => setTitle(e.target.value)} placeholder="e.g. Breakout" /></label>
@@ -637,10 +764,7 @@ function AddDialog({
         placeholder="Describe the game, controls, mechanics, and what complete means…"></textarea></label>
       <label>Era<input value=${era} onInput=${e => setEra(e.target.value)} placeholder="Custom" /></label>
       <label>Target stack<input value=${targetStack} onInput=${e => setTargetStack(e.target.value)} placeholder="web" /></label>
-      <label>Category<select value=${category} onChange=${e => setCategory(e.target.value)}>
-        ${(taxonomy?.categories || FALLBACK_PROMPT_CATEGORIES).map(item => html`<option value=${item.id}>${item.title}</option>`)}
-      </select></label>
-      <label>Subcategory<input value=${subcategory} onInput=${e => setSubcategory(e.target.value)} placeholder="e.g. metroidvania" /></label>
+      ${genreFields()}
       <label>Collections<input value=${collections} onInput=${e => setCollections(e.target.value)} placeholder="arcade-classics, beginner" /></label>
       <label>Tags (comma-separated)<input value=${tags} onInput=${e => setTags(e.target.value)} placeholder="arcade, puzzle" /></label>
       <div class="gf-field-wide">
@@ -774,12 +898,7 @@ function AddDialog({
                   <option value="cpp">C++</option>
                 </select>
               </label>
-              <label>Category
-                <select value=${category} onChange=${e => setCategory(e.target.value)}>
-                  ${(taxonomy?.categories || FALLBACK_PROMPT_CATEGORIES).map(item => html`
-                    <option value=${item.id}>${item.title}</option>`)}
-                </select>
-              </label>
+              ${genreFields()}
               <${ProjectLibraryPicker}
                 value=${libraries}
                 onChange=${setLibraries}

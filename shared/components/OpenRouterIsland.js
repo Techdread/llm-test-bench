@@ -12,7 +12,7 @@
 // reads it back at run time, so hosts need no extra wiring for it.
 
 import { html } from 'htm/preact';
-import { useState, useEffect, useCallback } from 'preact/hooks';
+import { useState, useEffect, useCallback, useRef } from 'preact/hooks';
 import { ProviderModelSelector } from './ProviderModelSelector.js';
 import { AgentEffortSelect, seedAgentModelEffort } from './AgentEffortSelect.js';
 import { groupAgentModelOptions, listAgentModelOptions } from '../services/agent-backend.js';
@@ -116,26 +116,79 @@ export function OpenRouterIsland({ appId, onSelectionChange, title = 'LLM provid
     return subscribeSuite('api-keys', sync);
   }, []);
 
+  const loadModelsRunRef = useRef(0);
+  const autoRefreshedProvidersRef = useRef(new Set());
+
   const loadModels = useCallback(async () => {
+    const run = ++loadModelsRunRef.current;
+    const isCurrent = () => loadModelsRunRef.current === run;
     setModelsLoading(true);
     try {
-      const models = await modelProviders.fetchEnabledModels({ freeOnly: false });
-      setAllModels(models);
+      const models = await modelProviders.fetchEnabledModels({
+        freeOnly: false,
+        onPartial: (partial) => { if (isCurrent()) setAllModels(partial); },
+      });
+      if (isCurrent()) setAllModels(models);
     } catch (e) {
       console.warn(`[OpenRouterIsland:${appId}] model fetch failed:`, e);
     } finally {
-      setModelsLoading(false);
+      if (isCurrent()) setModelsLoading(false);
     }
   }, [appId]);
 
-  useEffect(() => { loadModels(); }, [loadModels, hasApiKey]);
-
-  // If the persisted (providerId, modelId) is no longer in the model list,
-  // fall back to the user's default provider / first model.
   useEffect(() => {
-    if (allModels.length === 0) return;
-    const stillValid = allModels.some(m => m.providerId === providerId && m.modelId === modelId);
-    if (modelId && stillValid) return;
+    let lastSig = '';
+    const handle = () => {
+      const list = modelProviders.getProviders();
+      if (!Array.isArray(list)) return;
+      const sig = list.map(p => `${p.id}:${p.enabled !== false ? '1' : '0'}`).sort().join(',');
+      if (sig === lastSig) return;
+      lastSig = sig;
+      autoRefreshedProvidersRef.current = new Set();
+      loadModels();
+    };
+    handle();
+    return subscribeSuite('providers', handle);
+  }, [loadModels]);
+
+  useEffect(() => {
+    if (modelsLoading) return;
+    const enabled = modelProviders.getEnabledProviders();
+    const missing = enabled.filter(p =>
+      !autoRefreshedProvidersRef.current.has(p.id)
+      && !allModels.some(m => m.providerId === p.id),
+    );
+    if (missing.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      let anyRefreshed = false;
+      for (const p of missing) {
+        autoRefreshedProvidersRef.current.add(p.id);
+        try {
+          await modelProviders.refreshProviderModels(p.id);
+          anyRefreshed = true;
+        } catch (e) {
+          console.warn(`[OpenRouterIsland:${appId}] refreshProviderModels(${p.name || p.id}) failed:`, e?.message || e);
+        }
+      }
+      if (!cancelled && anyRefreshed) await loadModels();
+    })();
+    return () => { cancelled = true; };
+  }, [allModels, modelsLoading, loadModels, appId]);
+
+  useEffect(() => {
+    autoRefreshedProvidersRef.current = new Set();
+    loadModels();
+  }, [loadModels, hasApiKey]);
+
+  // If the persisted (providerId, modelId) is missing or its provider is no
+  // longer available (once loading finishes), fall back to the user's default
+  // provider / first model. Never yank away a selection mid-load or erase a
+  // custom model ID typed for a valid provider (e.g. a newly released model).
+  useEffect(() => {
+    if (modelsLoading || allModels.length === 0) return;
+    const providerKnown = Boolean(providerId) && allModels.some(m => m.providerId === providerId);
+    if (modelId && providerKnown) return;
     const def = modelProviders.getDefaultProvider();
     const defModel = def ? modelProviders.getDefaultModel(def) : '';
     const exact = (def && defModel)
@@ -144,12 +197,13 @@ export function OpenRouterIsland({ appId, onSelectionChange, title = 'LLM provid
     const pick = exact || providerMatch || allModels[0];
     setProviderId(pick.providerId);
     setModelId(pick.modelId);
-  }, [allModels, modelId, providerId]);
+  }, [allModels, modelsLoading, modelId, providerId]);
 
   const handleModelChange = useCallback((pId, mId) => {
-    if (isCliAgentProviderId(pId) && mId !== CLI_DEFAULT_MODEL) {
+    if (isCliAgentProviderId(pId)) {
       const id = agentIdFromProviderId(pId);
-      listAgentModelOptions(id).then(options => seedAgentModelEffort(id, mId, groupAgentModelOptions(options)));
+      const cleanModelId = mId === CLI_DEFAULT_MODEL ? '' : mId;
+      listAgentModelOptions(id).then(options => seedAgentModelEffort(id, cleanModelId, groupAgentModelOptions(options)));
     }
     setProviderId(pId);
     setModelId(mId);
@@ -185,10 +239,11 @@ export function OpenRouterIsland({ appId, onSelectionChange, title = 'LLM provid
         modelId=${modelId}
         onChange=${handleModelChange}
         disabled=${allModels.length === 0 && !modelsLoading}
-        loading=${modelsLoading}
+        loading=${modelsLoading && allModels.length === 0}
         onSettingsClick=${() => setShowProviderSettings(true)}
+        showAgentEffort=${false}
       />
-      ${agentId && agentChoices.some(choice => choice.id === agentModelId) && html`
+      ${agentId && html`
         <${AgentEffortSelect}
           agentId=${agentId}
           modelId=${agentModelId}

@@ -135,6 +135,34 @@ test('createRunStats infers thinking from usage even without reasoning deltas', 
   assert.equal(stats.finish().thought, true);
 });
 
+test('createRunStats tracks reasoning chars, thinking duration, and feeds telemetry.thinking', () => {
+  let t = 1000;
+  const thinkingCalls = [];
+  const telemetry = {
+    mark() {},
+    thinking(n) { thinkingCalls.push(n); },
+    setUsage() {},
+    setFinishReason() {},
+  };
+  const stats = createRunStats(() => t, telemetry);
+  t = 1200;
+  stats.markReasoning('Step 1: plan layout.'); // 20 chars -> 5 est tokens
+  t = 2200;
+  stats.markReasoning(' Step 2: add canvas.'); // 40 chars -> 10 est tokens
+  t = 3200;
+  stats.markFirstToken();
+  t = 4200;
+  stats.setUsage({ prompt_tokens: 50, completion_tokens: 120 });
+  const r = stats.finish();
+
+  assert.equal(r.thought, true);
+  assert.equal(r.ttftMs, 200);
+  assert.equal(r.thinkingMs, 2000);
+  assert.equal(r.reasoningChars, 40);
+  assert.equal(r.estimatedReasoningTokens, 10);
+  assert.deepEqual(thinkingCalls, [5, 10]);
+});
+
 test('PARAM_SPEC keys are unique', () => {
   const keys = PARAM_SPEC.map(p => p.key);
   assert.equal(new Set(keys).size, keys.length);

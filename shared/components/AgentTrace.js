@@ -1,4 +1,5 @@
 import { html } from 'htm/preact';
+import { VisualEvidenceStrip } from '../forge/components/VisualEvidenceStrip.js';
 
 const ROW = {
   session:   { icon: 'fa-play', cls: 'session' },
@@ -7,6 +8,7 @@ const ROW = {
   tool:      { icon: 'fa-wrench', cls: 'tool' },
   file:      { icon: 'fa-file-pen', cls: 'file' },
   shell:     { icon: 'fa-terminal', cls: 'shell' },
+  visual:    { icon: 'fa-eye', cls: 'visual' },
   usage:     { icon: 'fa-gauge-high', cls: 'usage' },
   done:      { icon: 'fa-flag-checkered', cls: 'done' },
   error:     { icon: 'fa-triangle-exclamation', cls: 'error' },
@@ -47,7 +49,7 @@ function eventBody(event, agentLabel) {
  * that runs for minutes has only its size to report. Showing that count is what
  * separates "working hard" from "hung" for a reader deciding whether to stop it.
  */
-export function AgentTrace({ events = [], running = false, agentLabel = 'Agent', emptyText, live = null }) {
+export function AgentTrace({ events = [], running = false, agentLabel = 'Agent', emptyText, live = null, runDir = null }) {
   const liveTail = running ? (live?.text || '') : '';
   const thinking = running ? (live?.thinkingTokens || 0) : 0;
   const liveText = liveTail.length > LIVE_VISIBLE_CHARS
@@ -65,7 +67,10 @@ export function AgentTrace({ events = [], running = false, agentLabel = 'Agent',
         return html`
           <div class=${`coding-agent-event coding-agent-event-${meta.cls}`} key=${index}>
             <i class=${`fa-solid ${meta.icon}`}></i>
-            <span>${eventBody(event, agentLabel)}</span>
+            <div>
+              <span>${eventBody(event, agentLabel)}</span>
+              ${event.refs?.length > 0 && html`<${VisualEvidenceStrip} items=${event.refs} runDir=${runDir} />`}
+            </div>
           </div>`;
       })}
       ${!liveText && thinking > 0 && html`

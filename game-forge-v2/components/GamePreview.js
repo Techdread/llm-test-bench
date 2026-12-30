@@ -122,7 +122,7 @@ export function GamePreview({ projectHandle, nonce, stack, live, domainAdapter }
         ${state.status === 'ok' && html`
           <iframe class="gf-iframe" src=${state.url}
             sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-modals"
-            allow="autoplay; fullscreen; xr-spatial-tracking"></iframe>`}
+            allow="autoplay; fullscreen; gamepad; xr-spatial-tracking"></iframe>`}
       </div>
     </div>`;
 }

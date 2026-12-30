@@ -1,4 +1,5 @@
 import { html } from 'htm/preact';
+import { CopyTextButton } from '../../shared/components/CopyTextButton.js';
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { ProviderModelSelector } from '../../shared/components/ProviderModelSelector.js';
 import {
@@ -267,6 +268,7 @@ export function LibraryView({
             <div class="gf-card-tags">${(p.tags || []).map(t => html`<span class="gf-tag">${t}</span>`)}</div>
             <div class="gf-card-actions">
               <button class="gf-btn gf-primary" onClick=${() => onBuild(p)}><i class="fas fa-hammer"></i> Build</button>
+              <${CopyTextButton} text=${p.prompt} className="gf-icon-btn" title="Copy prompt text" />
               <button class="gf-icon-btn" onClick=${() => setEditing(p)}
                 title=${p.source === 'seed'
                   ? 'Edit this curated prompt. It is copied into your library as version 1 and your change is saved as version 2 — the original wording is never lost.'
@@ -299,6 +301,7 @@ export function LibraryView({
                     <button class="gf-btn gf-primary" onClick=${() => onBuild(variant)}>
                       <i class="fas fa-hammer"></i> Build
                     </button>
+                    <${CopyTextButton} text=${variant.prompt} className="gf-icon-btn" title="Copy prompt text" />
                     <button class="gf-icon-btn" title="Edit as a new prompt version" onClick=${() => setEditing(variant)}>
                       <i class="fas fa-pen"></i>
                     </button>

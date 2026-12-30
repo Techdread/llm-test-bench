@@ -1,4 +1,5 @@
 import { html } from 'htm/preact';
+import { CopyTextButton } from '../../shared/components/CopyTextButton.js';
 import { useMemo, useState } from 'preact/hooks';
 import { PROMPT_CATEGORIES, PROMPT_SETS, categoryInfo, promptSetOf } from '../services/promptLibrary.js';
 
@@ -49,6 +50,7 @@ function PromptCard({ item, onUse, onRun, isGenerating }) {
         <button type="button" class="btn btn-sm btn-primary" onClick=${() => onRun(item)} disabled=${isGenerating}>
           <i class="fa-solid fa-bolt"></i> Generate
         </button>
+        <${CopyTextButton} text=${item.prompt} className="btn btn-sm" title="Copy prompt text" />
       </div>
     </article>
   `;

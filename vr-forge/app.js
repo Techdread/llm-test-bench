@@ -75,15 +75,21 @@ function App() {
   const [modelId, setModelId] = useState(sel.model);
   const [modelsLoading, setModelsLoading] = useState(false);
 
+  const loadModelsRunRef = useRef(0);
   const loadModels = useCallback(async () => {
+    const run = ++loadModelsRunRef.current;
     setModelsLoading(true);
     try {
-      const models = await modelProviders.fetchEnabledModels({ freeOnly: false });
-      setAllModels(models);
+      const models = await modelProviders.fetchEnabledModels({
+        freeOnly: false,
+        onPartial: (partial) => { if (loadModelsRunRef.current === run) setAllModels(partial); },
+      });
+      if (loadModelsRunRef.current === run) setAllModels(models);
     } catch (e) { console.warn('load models failed', e); }
-    setModelsLoading(false);
-  }, [providerId]);
-  useEffect(() => { loadModels(); }, []);
+    if (loadModelsRunRef.current === run) setModelsLoading(false);
+  }, []);
+  useEffect(() => { loadModels(); }, [loadModels, apiKeySet]);
+  useEffect(() => subscribeSuite('providers', () => { loadModels(); }), [loadModels]);
   useEffect(() => {
     if (providerId) localStorage.setItem('vr-forge-provider', providerId);
     if (modelId) localStorage.setItem('vr-forge-model', modelId);

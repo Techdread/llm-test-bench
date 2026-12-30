@@ -12,7 +12,10 @@ import { forgeBatchAdapter } from '../../batch-api/forgeAdapter.js';
 export const { listPrompts, run } = forgeBatchAdapter({
   getAllPrompts, promptGameSlug, runBatchRecord, listBatches, saveBatch,
   HEARTBEAT_STALE_MS, createBatchRecord, lastAttempt, restoreBatch, startBatch,
+  recordOptions: ({ levelEditor, sound, gamepad, quest }) => ({
+    buildOptions: { levelEditor: !!levelEditor, sound: !!sound, gamepad: !!gamepad, quest: !!quest },
+  }),
 }, p => ({
-  id: p.id, title: p.title, set: p.targetStack || 'web', category: p.category, tags: p.tags,
-    era: p.era, prompt: p.prompt, source: p.source,
+  id: p.id, title: p.title, set: p.targetStack || 'web', category: p.category,
+  subcategory: p.subcategory, tags: p.tags, era: p.era, prompt: p.prompt, source: p.source,
 }));

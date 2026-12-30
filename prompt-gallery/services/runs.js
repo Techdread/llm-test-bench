@@ -142,6 +142,7 @@ export function buildRuns(generations) {
       prompt: g.prompt || '',
       html: g.response || '',
       hasHtml: !!(g.response || g.hasResponse),
+      hasThinking: !!g.hasThinking,
       kind,
       healed,
       valid: true,

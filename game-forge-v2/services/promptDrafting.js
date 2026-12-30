@@ -1,5 +1,5 @@
 import { normalizeLibraryIds } from './projectLibraries.js';
-import { normalizePromptTaxonomy } from './promptCategories.js';
+import { genreListText, normalizePromptTaxonomy } from './promptCategories.js';
 import { AGENTS } from './agentBackend.js';
 
 const MODES = new Set(['draft', 'improve', 'review', 'watch']);
@@ -33,6 +33,10 @@ Return exactly one JSON object with these keys:
 }
 
 Keep "prompt" below 350 words, "watchFor" below 140 words, and tags to at most 10.
+"category" and "subcategory" must be ids from this list (category: its subcategories).
+VR is a platform, not a category: for a VR game pick the genre it plays as and add the tag "vr".
+${genreListText()}
+
 Return JSON only: no markdown, comments, preamble, or code fences.`;
 
 const MODE_INSTRUCTIONS = {

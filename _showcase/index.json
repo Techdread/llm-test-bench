@@ -278,6 +278,60 @@
    "rating": "5/5",
    "poster": "age-of-empires.jpg",
    "ext": ".json"
+  },
+  {
+   "id": "uridium",
+   "bench": "game-forge-v2",
+   "title": "Uridium",
+   "note": "gemini-4-neon · Antigravity",
+   "rating": "5/5",
+   "poster": "uridium.jpg",
+   "ext": ".json"
+  },
+  {
+   "id": "lemmings",
+   "bench": "game-forge-v2",
+   "title": "Lemmings",
+   "note": "gemini-3.7-flash-high · Antigravity",
+   "rating": "5/5",
+   "poster": "lemmings.jpg",
+   "ext": ".json"
+  },
+  {
+   "id": "vampire-survivors-like",
+   "bench": "game-forge-v2",
+   "title": "Vampire Survivors-like",
+   "note": "claude-opus-5 · Claude Code",
+   "rating": "5/5",
+   "poster": "vampire-survivors-like.jpg",
+   "ext": ".json"
+  },
+  {
+   "id": "user-space-marines-extraction",
+   "bench": "game-forge-v2",
+   "title": "Space Marines: Extraction Protocol",
+   "note": "Claude Code",
+   "rating": "5/5",
+   "poster": "user-space-marines-extraction.jpg",
+   "ext": ".json"
+  },
+  {
+   "id": "frogger",
+   "bench": "game-forge-v2",
+   "title": "Frogger",
+   "note": "Claude Code",
+   "rating": "5/5",
+   "poster": "frogger.jpg",
+   "ext": ".json"
+  },
+  {
+   "id": "spy-hunter",
+   "bench": "game-forge-v2",
+   "title": "Spy Hunter",
+   "note": "gemini-4-neon · Antigravity",
+   "rating": "4/5",
+   "poster": "spy-hunter.jpg",
+   "ext": ".json"
   }
  ]
 }

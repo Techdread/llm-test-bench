@@ -40,7 +40,7 @@ folder you choose on your own machine.
 Generate standalone interactive HTML from a prompt, preview it in a sandboxed
 frame, and keep the ones worth keeping.
 
-- 62 starter prompts covering simulations, tools, games, and visualisations
+- 140 starter prompts covering simulations, tools, games, and visualisations
 - Streaming generation, batch runs across a whole prompt set, and self-healing retries
 - Gallery, side-by-side comparison, ratings, refinement, and full metadata
 
@@ -61,7 +61,7 @@ controls.
 
 Ask a model for vector artwork, then measure how close it got.
 
-- 63 starter prompts, from simple icons to detailed illustrations
+- 126 starter prompts: 63 still, from simple icons to detailed illustrations, and 63 animated
 - Pixel-diff scoring against a reference image, plus manual scoring
 - Structure inspection, batch runs across the full prompt set, and export
 
@@ -74,7 +74,7 @@ the result instead of trusting it.
 
 | App | What it does |
 |---|---|
-| **Game Forge** (`game-forge-v2/`) | Builds a complete multi-file game through an agentic file-writing loop, from a library of 339 briefs. Engines are copied into each project from a hash-pinned set. |
+| **Game Forge** (`game-forge-v2/`) | Builds a complete multi-file game through an agentic file-writing loop, from a library of 415 briefs. Engines are copied into each project from a hash-pinned set. |
 | **VR Forge** (`vr-forge/`) | Builds WebXR projects for the Meta Quest 3, then runs each in an emulated immersive session to measure whether it really entered VR and rendered both eyes. |
 | **Understory Studio** (`understory-studio/`) | Turns one to three reference pictures into an editable 3D asset at five levels of detail; the model reviews renders of its own result against the reference. |
 | **Code Morph Lab** (`code-morph-lab-v3/`) | Iterative write → run → fix loop in HTML or in-browser Python (Pyodide). Prompt Gallery and SVG bench results can be sent to it with **Morph**. |

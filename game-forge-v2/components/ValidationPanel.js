@@ -1,5 +1,6 @@
 import { html } from 'htm/preact';
 import { formatBudget } from '../services/budgets.js';
+import { QuestEvidence } from './QuestEvidence.js';
 
 const META = {
   created: ['fa-circle', 'Created'],
@@ -45,6 +46,7 @@ export function ValidationPanel({
           <span>${formatBudget(remaining.images)} images</span>
           <span>${formatBudget(remaining.tokens)} tokens</span>
         </div>`}
+      <${QuestEvidence} quest=${validation?.quest} />
       ${budget?.decision && budget.decision.allowed === false && html`
         <div class="gf-trust-issue error"><i class="fas fa-ban"></i> ${budget.decision.reason}</div>`}
       ${issues.length > 0 && html`

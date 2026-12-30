@@ -30,11 +30,12 @@ function reporter(items, report) {
     const { status } = event;
     if (VERDICTS.has(status) && Array.isArray(event.savedIds)) {
       report.item(item.key, event.savedIds.length
-        ? { status: 'saved', result: { savedIds: event.savedIds, verdict: status, repairRounds: event.repairRounds || 0 } }
+        ? { status: 'saved', result: { savedIds: event.savedIds, verdict: status, repairRounds: event.repairRounds || 0, stats: event.stats || null } }
         : { status: 'error', error: event.message || `verification ended ${status} with nothing saved` });
     } else if (status === 'saved') {
       report.item(item.key, { status: 'saved', result: {
         savedIds: event.savedIds || [], healed: !!event.healed, healAttempts: event.healAttempts || 0,
+        stats: event.stats || null,
         runStatus: event.runStatus ? {
           errors: (event.runStatus.errors || []).slice(0, 10), warnings: (event.runStatus.warnings || []).length,
           timedOut: !!event.runStatus.timedOut,

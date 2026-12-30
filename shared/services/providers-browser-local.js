@@ -379,8 +379,14 @@ async function generate({ modelId, messages, tools, params = {}, signal, telemet
     // Transformers.js streams <think>…</think> inside the text; llama.cpp streams it apart.
     const splitter = runtime.name === 'transformers' ? new thinkingMod.ThinkSplitter() : null;
     let text = '';
+    let thinkingText = '';
     const addAnswer = (t) => { if (!t) return; stats.markFirstToken(); text += t; onText?.(text); };
-    const addThought = () => { stats.markReasoning(); onReasoning?.(text); };
+    const addThought = (t = '') => {
+      const piece = typeof t === 'string' ? t : '';
+      stats.markReasoning(piece);
+      if (piece) thinkingText += piece;
+      onReasoning?.(thinkingText, text);
+    };
 
     const res = await runtime.generate(msgs, {
       maxTokens,
@@ -392,7 +398,7 @@ async function generate({ modelId, messages, tools, params = {}, signal, telemet
       onToken: (delta) => {
         if (!splitter) { addAnswer(delta); return; }
         for (const part of splitter.push(delta)) {
-          if (part.kind === 'think') addThought(); else addAnswer(part.text);
+          if (part.kind === 'think') addThought(part.text); else addAnswer(part.text);
         }
       },
       onThinking: addThought,
@@ -447,12 +453,16 @@ function toOpenAiResponse({ content, toolCalls, finishReason, usage }) {
 
 // ── Generation API (the shape every provider adapter implements) ──
 
-export async function streamChat({ modelId, systemPrompt, userPrompt, onChunk, signal, params, onStats, telemetry }) {
+export async function streamChat({ modelId, systemPrompt, userPrompt, onChunk, onReasoning, signal, params, onStats, telemetry }) {
   const messages = [
     ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
     { role: 'user', content: userPrompt || '' },
   ];
-  const r = await generate({ modelId, messages, params, signal, telemetry, onText: onChunk ? t => onChunk(t) : null });
+  const r = await generate({
+    modelId, messages, params, signal, telemetry,
+    onText: onChunk ? t => onChunk(t) : null,
+    onReasoning: onReasoning ? (thought) => onReasoning(thought) : null,
+  });
   if (onChunk && r.content) onChunk(r.content);
   onStats?.(r.stats.finish());
   return r.content;
@@ -472,7 +482,7 @@ export async function streamChatCompletion({ modelId, messages, tools, onChunk, 
     modelId, messages, tools, params, signal, telemetry,
     onText: onChunk ? t => onChunk(t, meta(t)) : null,
     // A heartbeat while the model thinks, so a caller's idle timer does not fire.
-    onReasoning: onChunk ? t => onChunk(t, meta(t, { reasoning: true })) : null,
+    onReasoning: onChunk ? (_thought, t) => onChunk(t, meta(t, { reasoning: true })) : null,
   });
   if (onChunk) onChunk(r.content, { content: r.content, toolCalls: r.toolCalls, finishReason: r.finishReason });
   return returnResponse ? toOpenAiResponse(r) : r.content;

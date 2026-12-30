@@ -1,4 +1,5 @@
 import { html } from 'htm/preact';
+import { CopyTextButton } from '../../shared/components/CopyTextButton.js';
 import { useState, useMemo } from 'preact/hooks';
 import { CATEGORIES, PROMPT_SETS, categoryLabel, categoryIcon, promptSetOf, statsForPrompt } from '../services/library.js';
 import { RatingWidget } from './RatingWidget.js';
@@ -71,6 +72,7 @@ function PromptCard({ prompt, stats, onUse, onRun, onEdit, onRemove, isGeneratin
           <i class="fa-solid fa-bolt"></i> Run
         </button>
         <span class="library-card-actions-spacer"></span>
+        <${CopyTextButton} text=${prompt.prompt} className="btn-icon" title="Copy prompt text" />
         <button class="btn-icon" onClick=${() => onEdit(prompt)} title="Edit prompt (previous text is kept as a revision)">
           <i class="fa-solid fa-pen-to-square"></i>
         </button>

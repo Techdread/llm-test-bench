@@ -1711,3 +1711,7 @@ html, body {
 @media (max-width: 768px) {
   .rating-star { min-width: 28px; min-height: 28px; }
 }
+
+/* Copy-prompt icon on benchmark cards */
+.benchmark-card-header .benchmark-card-copy { margin-left: auto; flex: none; }
+.benchmark-card-header .benchmark-card-prompt { flex: 1; min-width: 0; }

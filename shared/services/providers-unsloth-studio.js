@@ -2,6 +2,7 @@
 // Unsloth Studio exposes an OpenAI-compatible API, but unlike most LAN-only
 // LM Studio setups it normally requires a bearer token.
 
+import { applyParams, withUsageReporting, createRunStats } from './gen-params.js';
 import { localNetworkFetch } from './local-network.js';
 import { NO_TIME_LIMIT, limitMs, timeoutSignal } from './call-limits.js';
 
@@ -180,39 +181,61 @@ export async function fetchModels(provider) {
   }));
 }
 
-export async function streamChat({ provider, modelId, systemPrompt, userPrompt, onChunk, appTitle }) {
+export async function streamChat({ provider, modelId, systemPrompt, userPrompt, onChunk, onReasoning, appTitle, params, onStats, signal, telemetry }) {
   const messages = [];
   if (systemPrompt) messages.push({ role: 'system', content: systemPrompt });
   messages.push({ role: 'user', content: userPrompt });
   if (onChunk) {
-    return streamChatCompletion({ provider, modelId, messages, onChunk });
+    return streamChatCompletion({ provider, modelId, messages, onChunk, onReasoning, params, onStats, signal, telemetry });
   }
-  const response = await chatCompletion({ provider, modelId, messages });
-  return response?.choices?.[0]?.message?.content || '';
+  const stats = createRunStats(undefined, telemetry);
+  const response = await chatCompletion({ provider, modelId, messages, params, signal, telemetry });
+  const message = response?.choices?.[0]?.message;
+  const reasoning = message?.reasoning_content || message?.reasoning || '';
+  if (reasoning) {
+    stats.markReasoning(reasoning);
+    onReasoning?.(reasoning);
+  }
+  stats.setFinishReason(response?.choices?.[0]?.finish_reason);
+  stats.setUsage(response?.usage);
+  onStats?.(stats.finish());
+  return message?.content || '';
 }
 
-export async function completeChat({ provider, modelId, systemPrompt, userPrompt, appTitle }) {
-  return streamChat({ provider, modelId, systemPrompt, userPrompt, onChunk: null, appTitle });
+export async function completeChat({ provider, modelId, systemPrompt, userPrompt, appTitle, telemetry }) {
+  return streamChat({ provider, modelId, systemPrompt, userPrompt, onChunk: null, appTitle, telemetry });
 }
 
-export async function chatCompletion({ provider, modelId, messages, tools }) {
+export async function chatCompletion({ provider, modelId, messages, tools, params, signal, telemetry }) {
   const baseUrl = normalizeBaseUrl(provider.baseUrl);
   const timeout = limitMs(provider.generationTimeoutMs, DEFAULT_GENERATION_TIMEOUT);
+  const body = applyParams(chatBody({ modelId, messages, tools, stream: false }), params, PROVIDER_TYPE);
+  telemetry?.mark('dispatched');
   const res = await localNetworkFetch(`${baseUrl}/v1/chat/completions`, {
     method: 'POST',
     headers: authHeaders(provider, { 'Content-Type': 'application/json' }),
-    body: JSON.stringify(chatBody({ modelId, messages, tools, stream: false })),
-    signal: timeoutSignal(timeout),
+    body: JSON.stringify(body),
+    signal: signal || timeoutSignal(timeout),
   });
 
   if (!res.ok) {
     throw new Error(`Unsloth Studio ${provider.name}: ${await errorMessage(res)}`);
   }
-  return res.json();
+  telemetry?.mark('sessionReady');
+  const data = await res.json();
+  if (telemetry) {
+    const stats = createRunStats(undefined, telemetry);
+    const reasoning = data?.choices?.[0]?.message?.reasoning_content || data?.choices?.[0]?.message?.reasoning || '';
+    if (reasoning) stats.markReasoning(reasoning);
+    stats.setFinishReason(data?.choices?.[0]?.finish_reason);
+    stats.setUsage(data?.usage);
+  }
+  return data;
 }
 
-export async function streamChatCompletion({ provider, modelId, messages, tools, onChunk, returnResponse = false, signal }) {
+export async function streamChatCompletion({ provider, modelId, messages, tools, onChunk, onReasoning, returnResponse = false, signal, params, onStats, telemetry }) {
   const baseUrl = normalizeBaseUrl(provider.baseUrl);
+  const stats = createRunStats(undefined, telemetry);
   const streamTimeout = limitMs(provider.streamTimeoutMs, DEFAULT_STREAM_INACTIVITY_TIMEOUT);
   const controller = new AbortController();
   let inactivityTimer = null;
@@ -232,18 +255,24 @@ export async function streamChatCompletion({ provider, modelId, messages, tools,
     signal.addEventListener('abort', externalAbortHandler, { once: true });
   }
 
+  let body = applyParams(chatBody({ modelId, messages, tools, stream: true }), params, PROVIDER_TYPE);
+  body = withUsageReporting(body, PROVIDER_TYPE);
+
   resetInactivityTimer();
   let res;
   try {
+    telemetry?.mark('dispatched');
     res = await localNetworkFetch(`${baseUrl}/v1/chat/completions`, {
       method: 'POST',
       headers: authHeaders(provider, { 'Content-Type': 'application/json' }),
-      body: JSON.stringify(chatBody({ modelId, messages, tools, stream: true })),
+      body: JSON.stringify(body),
       signal: controller.signal,
     });
   } catch (e) {
     clearTimeout(inactivityTimer);
+    if (signal && externalAbortHandler) signal.removeEventListener('abort', externalAbortHandler);
     if (e.name === 'AbortError' || e.name === 'TimeoutError') {
+      if (signal?.aborted) throw new DOMException('Request aborted by caller', 'AbortError');
       throw new Error(`Unsloth Studio ${provider.name}: Stream timed out`);
     }
     throw e;
@@ -251,14 +280,18 @@ export async function streamChatCompletion({ provider, modelId, messages, tools,
 
   if (!res.ok) {
     clearTimeout(inactivityTimer);
+    if (signal && externalAbortHandler) signal.removeEventListener('abort', externalAbortHandler);
     throw new Error(`Unsloth Studio ${provider.name}: ${await errorMessage(res)}`);
   }
+  telemetry?.mark('sessionReady');
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let full = '';
+  let reasoningFull = '';
   let buffer = '';
   let finishReason = null;
+  let usage = null;
   const toolCallParts = [];
 
   try {
@@ -276,28 +309,42 @@ export async function streamChatCompletion({ provider, modelId, messages, tools,
         if (!trimmed || !trimmed.startsWith('data:')) continue;
         const data = trimmed.replace(/^data:\s*/, '');
         if (data === '[DONE]') break;
+        let parsed, choice, delta;
         try {
-          const parsed = JSON.parse(data);
-          const choice = parsed.choices?.[0] || {};
-          if (choice.finish_reason) finishReason = choice.finish_reason;
-          const delta = choice.delta || {};
-          const text = delta.content || delta.reasoning_content || '';
-          if (text) full += text;
-          if (delta.tool_calls) delta.tool_calls.forEach(tc => applyToolCallDelta(toolCallParts, tc));
-          if (text || delta.tool_calls) {
-            onChunk?.(full, {
-              content: full,
-              toolCalls: normaliseToolCalls(toolCallParts),
-              finishReason,
-            });
-          }
+          parsed = JSON.parse(data);
+          choice = parsed.choices?.[0] || {};
+          delta = choice.delta || {};
         } catch {
-          // Ignore malformed SSE lines.
+          continue; // Ignore malformed SSE lines.
+        }
+        if (choice.finish_reason) { finishReason = choice.finish_reason; stats.setFinishReason(finishReason); }
+        if (parsed.usage) { usage = parsed.usage; stats.setUsage(parsed.usage); }
+        const reasoningDelta = delta.reasoning_content || delta.reasoning || '';
+        if (reasoningDelta) {
+          stats.markReasoning(reasoningDelta);
+          reasoningFull += reasoningDelta;
+          onReasoning?.(reasoningFull);
+        }
+        if (delta.content) {
+          stats.markFirstToken();
+          full += delta.content;
+        }
+        if (delta.tool_calls) {
+          telemetry?.mark('firstTool');
+          delta.tool_calls.forEach(tc => applyToolCallDelta(toolCallParts, tc));
+        }
+        if (delta.content || delta.tool_calls) {
+          onChunk?.(full, {
+            content: full,
+            toolCalls: normaliseToolCalls(toolCallParts),
+            finishReason,
+          });
         }
       }
     }
   } catch (e) {
     if (e.name === 'AbortError' || e.name === 'TimeoutError') {
+      if (signal?.aborted) throw new DOMException('Request aborted by caller', 'AbortError');
       if (!full) throw new Error(`Unsloth Studio ${provider.name}: Stream timed out`);
       if (!returnResponse) return full;
     } else {
@@ -308,11 +355,15 @@ export async function streamChatCompletion({ provider, modelId, messages, tools,
     if (signal && externalAbortHandler) signal.removeEventListener('abort', externalAbortHandler);
   }
 
+  onStats?.(stats.finish());
   if (!returnResponse) return full;
   const message = { role: 'assistant', content: full || null };
   const calls = normaliseToolCalls(toolCallParts);
   if (calls.length > 0) message.tool_calls = calls;
-  return { choices: [{ message, finish_reason: finishReason || 'stop' }] };
+  return {
+    choices: [{ message, finish_reason: finishReason || 'stop' }],
+    ...(usage ? { usage } : {}),
+  };
 }
 
 export function createProvider({ id, name, baseUrl = 'http://127.0.0.1:8888', tags = [], timeoutMs = DEFAULT_TIMEOUT }) {

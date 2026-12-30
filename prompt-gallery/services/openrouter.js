@@ -27,7 +27,7 @@ Make the output visually polished and modern.`;
  *   bridge and detaches any other stream. CLI agents run with no time limit,
  *   so this is how a run that will not finish gets ended.
  */
-export async function generateHtml(prompt, providerId, modelId, onChunk, onStats, params, { signal } = {}) {
+export async function generateHtml(prompt, providerId, modelId, onChunk, onStats, params, { signal, onReasoning, onAgentEvent, onAgentLive } = {}) {
   return streamHtmlDocument(streamChat, {
     providerId,
     modelId,
@@ -35,7 +35,10 @@ export async function generateHtml(prompt, providerId, modelId, onChunk, onStats
     userPrompt: prompt,
     appTitle: 'Prompt Gallery',
     onChunk,
+    onReasoning,
     onStats,
+    onAgentEvent,
+    onAgentLive,
     params,
     signal,
     agentBudgets: PROMPT_GALLERY_CHAT_AGENT_BUDGETS,
