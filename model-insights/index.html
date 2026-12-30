@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en" data-distribution="public" data-browser-storage="on" data-cross-app-handoffs="off" data-handoff-targets="prompt-gallery p5-sketch-gallery svg-benchmark model-insights code-morph-lab-v3 game-forge-v2 vr-forge understory-studio notebook-lab algorithm-visualizer sql-playground c-machine-lab ast-explorer-refactor-lab">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Model Insights</title>
+
+  <!-- Theme + theme-pack bootstrap (must run before stylesheet load) -->
+  <script src="../shared/styles/theme-bootstrap.js"></script>
+
+  <!-- Font Awesome 6 -->
+  <link rel="stylesheet" href="../shared/lib/font-awesome/6.5.1/css/all.min.css">
+
+  <!-- Shared base styles + app-specific styles -->
+  <link rel="stylesheet" href="../shared/styles/base.css">
+  <link rel="stylesheet" href="styles.css">
+
+  <!-- Vendored Chart.js 4.6.2 (no CDN) -->
+  <script src="../shared/lib/chart.js/4.6.2/chart.umd.min.js"></script>
+
+  <!-- Import map for ES modules -->
+  <script type="importmap">
+  {
+    "imports": {
+      "preact": "../shared/lib/preact/10.19.3/preact.mjs",
+      "preact/hooks": "../shared/lib/preact/10.19.3/hooks.mjs",
+      "htm/preact": "../shared/lib/htm/3.1.1/preact.mjs",
+      "three": "../shared/lib/three/0.187.0/build/three.module.js",
+      "three/addons/": "../shared/lib/three/0.187.0/examples/jsm/"
+    }
+  }
+  </script>
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module" src="app.js"></script>
+  <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "087e962bcbbc4be0bc1ba8bf21be0bde"}'></script>
+</body>
+</html>

@@ -85,6 +85,12 @@ the result instead of trusting it.
 |---|---|
 | **Notebook Lab** (`notebook-lab/`) | Notebooks whose cells can be JavaScript, Python (Pyodide, with NumPy, pandas and matplotlib), C, Lua, HTML, live controls or Vega-Lite charts, all sharing one set of variables. A model writes cells, builds whole notebooks from one request, and repairs cells that fail. Ships 56 runnable tutorials and examples. |
 
+## Results
+
+| App | What it does |
+|---|---|
+| **Model Insights** (`model-insights/`) | Charts ratings, speed, output size and reliability by model over time. Opens on a bundled snapshot of the author's own results, and can read yours from browser storage or a folder instead. |
+
 ## Developer tools
 
 | App | What it does |

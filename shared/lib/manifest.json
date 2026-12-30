@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-30T16:35:11.593Z",
+  "generatedAt": "2026-12-30T17:29:56.247Z",
   "root": "shared/lib",
   "notes": [
     "Minimal vendored runtime set for the LLM Test Bench public distribution."
@@ -141,6 +141,14 @@
         "path": "p5.js/1.9.4",
         "sources": [
           "https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.4/p5.min.js"
+        ]
+      }
+    },
+    "chart.js": {
+      "4.6.2": {
+        "path": "chart.js/4.6.2",
+        "sources": [
+          "npm:chart.js@4.6.2"
         ]
       }
     },
