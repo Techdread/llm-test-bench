@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-31T14:11:48.817Z",
+  "generatedAt": "2026-12-31T14:19:10.064Z",
   "root": "shared/lib",
   "notes": [
     "Minimal vendored runtime set for the LLM Test Bench public distribution."

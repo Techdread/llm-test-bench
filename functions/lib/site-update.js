@@ -113,8 +113,11 @@ export async function updatesLeft(db, now) {
  */
 export async function publishUpdate(db, bucket, meta, files, { now }) {
   if (!(await updatesLeft(db, now))) throw new AdminError(429, `${UPDATE_LIMITS.perDay} pieces went up in the last 24 hours, the most this route allows`);
-  const twin = files.code?.length
-    ? await db.prepare('SELECT id, status FROM items WHERE code_key LIKE ? LIMIT 1').bind(`code/${await sha256Hex(files.code)}.%`).first()
+  // By exact names: D1 refuses a LIKE pattern this long.
+  const hash = files.code?.length ? await sha256Hex(files.code) : '';
+  const twin = hash
+    ? await db.prepare('SELECT id, status FROM items WHERE code_key IN (?, ?, ?, ?) LIMIT 1')
+      .bind(...['html', 'js', 'svg', 'json'].map(ext => `code/${hash}.${ext}`)).first()
     : null;
   if (twin) throw new AdminError(409, `already on the site as ${twin.id}${twin.status === 'hidden' ? ', hidden' : ''}`);
 
