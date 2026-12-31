@@ -2,7 +2,7 @@
  "id": "blue-whale",
  "bench": "svg-benchmark",
  "title": "Blue Whale",
- "note": "OpenRouter / Qwen: Qwen3.6 Plus Preview (free)",
+ "note": "Qwen3.6 Plus Preview · cloud API",
  "rating": "9/10",
  "kind": "svg",
  "prompt": "Stylized Blue Whale: Smooth curves, deep sea gradient, tiny bubbles.",

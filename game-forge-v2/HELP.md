@@ -387,7 +387,7 @@ Limit detection reads each CLI’s wording, which changes between releases. The 
   short-lived frame regardless.
 - When it finishes, the **preview** boots the project in a sandboxed iframe — a small
   in-browser file server rewrites the entry `index.html`'s relative links to the
-  built files. Rate the build with the stars.
+  built files. Rate the build out of 10 with the stars.
 - **AI assets** (checkbox, in-app model only): when on, the build model gets a
   `generate_image` tool that renders real sprites / backgrounds / tiles via Wan2GP and
   saves them into the project as image files it references by relative path. Sprites
@@ -486,7 +486,8 @@ without changing the frozen prompt text.
 
 - Every build is saved. Pick a game, then select **up to two runs** to preview side
   by side — the same game built by different models, or re-runs of one model.
-- Ratings persist per run.
+- Ratings persist per run. Ones made out of 5 stars, before the change to 10,
+  stay on disk as they were and count double.
 - Every game and run shows when it was built (hover for the exact time). **By game**
   sorts games by latest run (default), longest untouched, name A–Z / Z–A, most runs,
   best rated or most passed runs. **All runs** lists every run from every game in one

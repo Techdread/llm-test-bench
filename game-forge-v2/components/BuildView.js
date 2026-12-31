@@ -14,6 +14,7 @@ import { normalizeDraftResult } from '../services/promptDrafting.js';
 import { normalizeBudgets } from '../services/budgets.js';
 import { TIME_LIMITS_WHEN_ON } from '../../shared/forge/services/budgets.js';
 import { TurnLimitInput } from '../../shared/forge/components/TurnLimitInput.js';
+import { RunStars } from '../../shared/forge/components/RunStars.js';
 import { BuildOptions } from './BuildOptions.js';
 import { normalizeGameOptions, runBuildOptions } from '../services/buildOptions.js';
 import { ReferenceGuideStrip } from './ReferenceCataloguePanel.js';
@@ -255,9 +256,7 @@ export function BuildView({
                 <i class="fas fa-code-branch"></i> Improve
               </button>
               <span>Rate this build:</span>
-              <div class="gf-stars">
-                ${[1, 2, 3, 4, 5].map(n => html`<i class=${`fa-star ${n <= (rating || 0) ? 'fas on' : 'far'}`} onClick=${() => onRate(n)}></i>`)}
-              </div>
+              <${RunStars} rating=${rating || 0} onRate=${onRate} />
             </div>`}
         </div>
       </div>

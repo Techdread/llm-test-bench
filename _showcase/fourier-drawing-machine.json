@@ -2,7 +2,7 @@
  "id": "fourier-drawing-machine",
  "bench": "p5-sketch-gallery",
  "title": "Fourier Drawing Machine",
- "note": "Antigravity CLI / Gemini 3.7 Flash (High)",
+ "note": "Gemini 3.7 Flash · Antigravity",
  "rating": "",
  "kind": "js",
  "prompt": "Build an interactive Fourier epicycle drawing machine in p5.js using function sketch(p, ctx). Let the user draw any closed shape, resample it uniformly by arc length, compute its discrete Fourier transform in code, then animate rotating epicycles reconstructing the path. Provide keyboard toggles for x/y separate chains versus one complex chain, frequency order versus amplitude order, and showing the original stroke. Expose sampleCount, epicycleCount, playbackSpeed, trailLength, lineWeight, and smoothingPasses through ctx.params. Display reconstruction error and ensure a new drawing cleanly replaces all previous coefficients.",

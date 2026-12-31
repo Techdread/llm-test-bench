@@ -15,13 +15,21 @@
   <meta property="og:title" content="Understory Studio: how it's built">
   <meta property="og:description" content="Reference pictures in, an editable 3D asset out: the model writes a design, not geometry, then reviews renders of its own work.">
   <meta property="og:image" content="https://neuroviz.uk/og-image.jpg">
-  <link rel="stylesheet" href="site.css?v=45ff6b1521">
-  <script src="plexus.js?v=af28b17aab" defer></script>
+  <link rel="stylesheet" href="site.css?v=7e85f7ef42">
+  <script src="plexus.js?v=cbde449220" defer></script>
 </head>
 <body>
   <header class="site-header">
     <a class="brand" href="./" aria-label="Peter Edwards — home"><span class="brand-mark">PE</span><span>Peter Edwards</span></a>
-    <nav aria-label="Main navigation"><a href="./#projects">Projects</a><a href="showcase.html">Showcase</a><a href="./#about">About</a><a href="settings.html">Settings</a><a href="https://github.com/Techdread/llm-test-bench" data-repository-link>GitHub</a></nav>
+    <nav aria-label="Main navigation">
+      <a href="./#projects">Projects</a>
+      <a href="showcase.html">Showcase</a>
+      <a href="holodeck.html">HoloDeck</a>
+      <a href="./#about">About</a>
+      <a class="nav-more" href="settings.html">Settings</a>
+      <a class="nav-more" href="privacy.html">Privacy</a>
+      <a class="nav-more" href="https://github.com/Techdread/llm-test-bench" data-repository-link>GitHub</a>
+    </nav>
   </header>
   <main class="case-page accent-green">
     <p class="eyebrow">How it&rsquo;s built &middot; Image to 3D asset</p>
@@ -38,6 +46,11 @@
       <li><strong>96</strong>unit tests on the app&rsquo;s services</li>
     </ul>
 
+    <figure class="case-figure">
+      <img src="work/understory-studio.webp" width="1600" height="1000" loading="lazy" alt="Understory Studio showing a 3D longhouse with a turf roof: the reference picture on the left, the model on a grid in the middle, and the model&rsquo;s written review with front, side and back renders on the right.">
+      <figcaption>One of the five examples that come with the app. The reference picture is on the left. On the right is the review the model wrote after looking at renders of its own work.</figcaption>
+    </figure>
+
     <h2>From pictures to an asset</h2>
     <ol class="pipeline">
       <li><strong>References</strong>One to three pictures of the object or character, from any angles you have.</li>
@@ -46,6 +59,15 @@
       <li><strong>Self-review</strong>Front, side and back renders go back to a vision model beside the references, and it revises the design.</li>
       <li><strong>Rig and export</strong>Characters get a skeleton, skin weights and animations; everything exports as GLB.</li>
     </ol>
+
+    <figure class="case-figure">
+      <div class="case-shots">
+        <div><img src="work/understory-reference.webp" width="900" height="675" loading="lazy" alt="The reference picture: a timber longhouse with a steep grass roof, carved gable ends and a stone chimney."><span>Reference</span></div>
+        <div><img src="work/understory-first.webp" width="900" height="675" loading="lazy" alt="The first 3D version: the roof is in pieces, with one flat slab hanging off the side and loose beams above the walls."><span>First version</span></div>
+        <div><img src="work/understory-second.webp" width="900" height="675" loading="lazy" alt="The second 3D version: a complete pitched turf roof over solid timber walls, with a chimney and a stone base."><span>After its own review</span></div>
+      </div>
+      <figcaption>What the self-review is for. Qwen3.8 27B rejected its own first version because the roof &ldquo;intersects in an &lsquo;X&rsquo; shape rather than forming a peak&rdquo;, and listed five fixes. It approved the second.</figcaption>
+    </figure>
 
     <h2>Design decisions</h2>
     <div class="case-grid">
@@ -70,8 +92,17 @@
       <a class="button" href="work-code-morph.html">Code Morph Lab</a>
       <a class="button" href="work-notebook-lab.html">Notebook Lab</a>
     </div>
+
+    <div class="case-contact">
+      <p>If you&rsquo;re hiring for AI application engineering, developer tooling or creative technology, I&rsquo;d like to hear from you.</p>
+      <a class="button primary" href="./#about">Get in touch</a>
+    </div>
   </main>
-  <footer><span>Peter Edwards · Projects MIT licensed</span><span><a href="./">Back to the projects</a></span></footer>
+  <footer>
+    <span>Peter Edwards · Projects MIT licensed</span>
+    <span><a href="./">Back to the projects</a></span>
+    <span class="footer-links"><a href="settings.html">Settings</a><a href="privacy.html">Privacy</a><a href="https://github.com/Techdread/llm-test-bench" data-repository-link>GitHub</a></span>
+  </footer>
   <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "087e962bcbbc4be0bc1ba8bf21be0bde"}'></script>
 </body>
 </html>

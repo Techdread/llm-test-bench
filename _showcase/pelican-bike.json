@@ -2,7 +2,7 @@
  "id": "pelican-bike",
  "bench": "svg-benchmark",
  "title": "Pelican Riding a Bike",
- "note": "Claude Code CLI",
+ "note": "Claude Code",
  "rating": "9/10",
  "kind": "svg",
  "prompt": "Draw a picture of a animated Pelican riding a bike.",

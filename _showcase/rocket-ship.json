@@ -2,7 +2,7 @@
  "id": "rocket-ship",
  "bench": "svg-benchmark",
  "title": "Rocket Ship",
- "note": "LM Studio AI-Max / Qwen3.6 35b A3b@Q8 0",
+ "note": "Qwen3.6 35B A3B · local GPU",
  "rating": "8/10",
  "kind": "svg",
  "prompt": "Rocket Ship: Simple cartoon style, blasting off to the top right.",

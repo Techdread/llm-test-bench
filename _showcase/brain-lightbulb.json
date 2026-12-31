@@ -2,7 +2,7 @@
  "id": "brain-lightbulb",
  "bench": "svg-benchmark",
  "title": "Brain Lightbulb",
- "note": "LM Studio AI-Max / Qwen3.6 27b@Q4 K S",
+ "note": "Qwen3.6 27B · local GPU",
  "rating": "9/10",
  "kind": "svg",
  "prompt": "Lightbulb: Filament shaped like a brain, glowing yellow.",

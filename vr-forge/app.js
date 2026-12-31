@@ -12,6 +12,7 @@ import { HelpDialog } from '../shared/components/HelpDialog.js';
 import { useExecutorSelection } from '../shared/forge/components/useExecutorSelection.js';
 import { ProviderSettingsDialog } from '../shared/components/ProviderSettingsDialog.js';
 import * as modelProviders from '../shared/services/model-providers.js';
+import { ratingPatch } from '../shared/services/rating.js';
 import { getApiKey, hasApiKey, saveApiKey } from '../shared/services/providers-openrouter.js';
 import { subscribeSuite } from '../shared/services/suite-prefs.js';
 import { ensureAppNamespace, getRoot } from '../shared/services/data-root-manager.js';
@@ -998,7 +999,7 @@ function App() {
   const handleRate = useCallback(async (n) => {
     setRating(n);
     const r = currentRunRef.current;
-    if (r) { try { await updateMeta(r.gameSlug, r.runId, { rating: n }); } catch (e) { console.warn(e); } }
+    if (r) { try { await updateMeta(r.gameSlug, r.runId, ratingPatch(n)); } catch (e) { console.warn(e); } }
   }, []);
 
   const handleStartBatch = useCallback(async (config) => {

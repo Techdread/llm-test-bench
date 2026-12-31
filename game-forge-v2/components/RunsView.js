@@ -3,6 +3,8 @@ import { useState, useEffect, useMemo } from 'preact/hooks';
 import {
   listGames, listRuns, getProjectHandle, readValidation, updateMeta, writeRunArtifact,
 } from '../services/runStore.js';
+import { RunStars } from '../../shared/forge/components/RunStars.js';
+import { ratingOf, ratingPatch } from '../../shared/services/rating.js';
 import { GamePreview } from './GamePreview.js';
 import { AGENTS } from '../services/agentBackend.js';
 import { evaluationAverage } from '../services/projectWorkbench.js';
@@ -134,8 +136,8 @@ export function RunsView({ domainAdapter, onIterate, suggestionOptions, focusGam
   };
 
   const rate = async (runId, rating, slug = game) => {
-    await updateMeta(slug, runId, { rating });
-    patchRun(runId, { rating });
+    await updateMeta(slug, runId, ratingPatch(rating));
+    patchRun(runId, ratingPatch(rating));
   };
 
   const saveEvaluation = async value => {
@@ -257,7 +259,7 @@ export function RunsView({ domainAdapter, onIterate, suggestionOptions, focusGam
                 <span class="gf-run-title">${item.title || item.slug}</span>
                 <span class="gf-run-meta">${item.runs} run${item.runs === 1 ? '' : 's'}</span>
                 ${item.passed > 0 && html`<span class="gf-run-meta status-passed-text">${item.passed} passed</span>`}
-                ${item.bestRating > 0 && html`<span class="gf-run-meta gf-run-best"><i class="fas fa-star"></i> ${item.bestRating}</span>`}
+                ${item.bestRating > 0 && html`<span class="gf-run-meta gf-run-best"><i class="fas fa-star"></i> ${item.bestRating}/10</span>`}
                 <span class="gf-run-date" title=${item.latestAt ? `Latest run ${fullRunDate(item.latestAt)}` : ''}>
                   ${item.latestAt ? `latest ${formatRunDate(item.latestAt)}` : 'no date'}
                 </span>
@@ -279,7 +281,7 @@ export function RunsView({ domainAdapter, onIterate, suggestionOptions, focusGam
                   <span class="gf-run-meta">${runLabel(meta)}</span>
                   <span class=${`gf-run-status status-${meta.status || 'legacy'}`}>${meta.status || 'legacy'}</span>
                   ${rubric != null && html`<span class="gf-run-meta"><i class="fas fa-clipboard-check"></i> ${rubric.toFixed(1)}/5</span>`}
-                  <${Stars} rating=${meta.rating || 0} onRate=${value => rate(run.runId, value, run.gameSlug)} />
+                  <${RunStars} rating=${ratingOf(meta)} onRate=${value => rate(run.runId, value, run.gameSlug)} />
                 </div>`;
             })}
             ${flatRuns.length === 0 && html`<div class="gf-empty">No runs match “${gameQuery}”.</div>`}
@@ -384,7 +386,7 @@ export function RunsView({ domainAdapter, onIterate, suggestionOptions, focusGam
                     <i class="fas fa-images"></i> ${meta.referenceImages.length} visual guide${meta.referenceImages.length === 1 ? '' : 's'}
                   </div>`}
                 ${rubric != null && html`<div class="gf-rubric-average"><i class="fas fa-clipboard-check"></i> ${rubric.toFixed(1)}/5 rubric</div>`}
-                <${Stars} rating=${meta.rating || 0} onRate=${value => rate(run.runId, value)} />
+                <${RunStars} rating=${ratingOf(meta)} onRate=${value => rate(run.runId, value)} />
               </div>`;
           })}
         </div>
@@ -425,11 +427,4 @@ export function RunsView({ domainAdapter, onIterate, suggestionOptions, focusGam
       ${desktopRun && html`<${DesktopExportDialog} run=${{ ...desktopRun, gameSlug: desktopRun.gameSlug || game }}
         title=${desktopRun.meta?.taskTitle || desktopRun.meta?.gameTitle || game} onClose=${() => setDesktopRun(null)} />`}
     </div>`;
-}
-
-function Stars({ rating, onRate }) {
-  return html`<div class="gf-stars" onClick=${event => event.stopPropagation()}>
-    ${[1, 2, 3, 4, 5].map(value => html`
-      <i class=${`fa-star ${value <= rating ? 'fas on' : 'far'}`} onClick=${() => onRate(value)}></i>`)}
-  </div>`;
 }

@@ -2,7 +2,7 @@
  "id": "red-panda",
  "bench": "svg-benchmark",
  "title": "Red Panda",
- "note": "LM Studio AI-Max / Qwen3.6 35b A3b@Q8 0",
+ "note": "Qwen3.6 35B A3B · local GPU",
  "rating": "9/10",
  "kind": "svg",
  "prompt": "Red Panda: Cute, rounded proportions, thick ringed tail.",

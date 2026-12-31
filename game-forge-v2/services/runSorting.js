@@ -1,6 +1,7 @@
 // Sorting, filtering and date labels for the Runs tab. DOM-free so the orders
 // are pinned by node tests; the view only picks an id and renders the result.
 import { runStartedAt } from '../../shared/forge/services/runNaming.js';
+import { ratingOf } from '../../shared/services/rating.js';
 import { evaluationAverage } from './projectWorkbench.js';
 
 export { runStartedAt };
@@ -8,7 +9,7 @@ export { runStartedAt };
 // A finished, checked run beats one that stopped or never ran its checks.
 const STATUS_RANK = { passed: 0, warned: 1, stopped: 2, failed: 3, validating: 4, generating: 4 };
 const statusRank = run => STATUS_RANK[run.meta?.status] ?? 5;
-const rating = run => Number(run.meta?.rating) || 0;
+const rating = run => ratingOf(run.meta);
 const rubric = run => evaluationAverage(run.meta?.evaluation) ?? -1;
 const elapsed = run => run.meta?.telemetry?.elapsedMs;
 const files = run => run.meta?.telemetry?.filesWritten ?? run.meta?.telemetry?.files;

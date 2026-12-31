@@ -3,12 +3,13 @@
 // DOM-free: it walks the three benches' save layouts through a small reader
 // interface, so the admin console passes a File System Access adapter and the
 // tests pass a fake tree. Ratings are the owner's own:
-//   prompt-gallery   <slug>/<stem>.html + <stem>.json   rating, ratingScale (5 or 10)
+//   prompt-gallery   <slug>/<stem>.html + <stem>.json   rating, ratingScale
 //   svg-benchmark    svg-data/benchmarks/<slug>/submissions/<stem>.svg + .json   manualScore /10
 //                    svg-data/benchmarks/<slug>/prompt.txt
-//   p5-sketch-gallery projects/<slug>/sketch.js + metadata.json (rating /5) + prompt.md + thumb.png
-//   game-forge-v2 /  projects/<slug>/<run>/project/ + forge.json (rating /5, prompt) + preview.png
+//   p5-sketch-gallery projects/<slug>/sketch.js + metadata.json (rating) + prompt.md + thumb.png
+//   game-forge-v2 /  projects/<slug>/<run>/project/ + forge.json (rating, ratingScale, prompt) + preview.png
 //   vr-forge         (a forge run is a folder: it publishes as a project bundle, see project-bundle.js)
+// Every rating comes out of 10: see ratedOf().
 //
 // Reader: { dirs(path) -> names[], files(path) -> names[], text(path) -> string|null, bytes(path) -> Uint8Array }
 
@@ -31,9 +32,22 @@ async function readJson(reader, path) {
   }
 }
 
-function rated(rating, scoreMax) {
+const SCORE_MAX = 10;
+
+function rated(rating) {
   const value = Number(rating) || 0;
-  return { rating: value, scoreMax, score: value / scoreMax, rated: value > 0 };
+  return { rating: value, scoreMax: SCORE_MAX, score: value / SCORE_MAX, rated: value > 0 };
+}
+
+/**
+ * The rating a metadata file holds, out of 10. A record without
+ * `ratingScale: 10` is from the five-star days and counts double. The apps use
+ * the same rule (shared/services/rating.js); it is written out here because
+ * this module stays import-free, and a test keeps the two alike.
+ */
+export function ratedOf(meta) {
+  const raw = Math.max(0, Number(meta?.rating) || 0);
+  return rated(Math.min(SCORE_MAX, Math.round(Number(meta?.ratingScale) === SCORE_MAX ? raw : raw * 2)));
 }
 
 async function scanPromptGallery(reader, onProgress) {
@@ -56,7 +70,7 @@ async function scanPromptGallery(reader, onProgress) {
         title: titleCase(slug),
         model: meta.model || meta.modelDisplayLabel || stem.split('_')[0],
         created: meta.createdAt || '',
-        ...rated(meta.rating, Number(meta.ratingScale) || 5),
+        ...ratedOf(meta),
       });
     }
     onProgress?.(out.length);
@@ -84,7 +98,7 @@ async function scanSvg(reader, onProgress) {
         source: join(dir, name), prompt: promptPath, thumb: '', title: promptTitle,
         model: meta.model || meta.modelId || 'unknown',
         created: meta.submittedAt || '',
-        ...rated(meta.manualScore, 10),
+        ...rated(meta.manualScore),
       });
     }
     onProgress?.(out.length);
@@ -107,7 +121,7 @@ async function scanP5(reader, onProgress) {
       title: meta.title || titleCase(slug.replace(/-[a-z0-9]{6,}$/i, '')),
       model: meta.model || meta.modelDisplayLabel || meta.modelId || 'unknown',
       created: meta.createdAt || meta.savedAt || '',
-      ...rated(meta.rating, 5),
+      ...ratedOf(meta),
     });
     onProgress?.(out.length);
   }
@@ -147,7 +161,7 @@ async function scanForge(reader, onProgress, bench) {
         model: forgeModelLabel(meta),
         status: meta.validation?.status || meta.status || '',
         created: meta.createdAt || '',
-        ...rated(meta.rating, 5),
+        ...ratedOf(meta),
       });
     }
     onProgress?.(out.length);

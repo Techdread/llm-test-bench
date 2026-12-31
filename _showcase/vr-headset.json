@@ -2,7 +2,7 @@
  "id": "vr-headset",
  "bench": "svg-benchmark",
  "title": "VR Headset",
- "note": "LM Studio AI-Max / Gemma 4 26b A4b",
+ "note": "Gemma 4 26B A4B · local GPU",
  "rating": "9/10",
  "kind": "svg",
  "prompt": "VR Headset: Futuristic visor with blue digital glow.",

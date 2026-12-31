@@ -94,8 +94,10 @@ export async function listAll(db) {
  * no stray objects or rows behind.
  * @param {{ id, bench, title, note?, rating?, sourceMeta? }} meta
  * @param {{ code: Uint8Array, prompt?: string, poster?: Uint8Array }} files
+ * @param {{ actor: string, now: string, position?: number, hero?: 0|1 }} options
+ *   Without a position the piece goes last; site-update.js places it itself.
  */
-export async function publishItem(db, bucket, meta, files, { actor, now }) {
+export async function publishItem(db, bucket, meta, files, { actor, now, position = null, hero = 0 }) {
   const id = String(meta.id || '');
   if (!NEW_ID.test(id)) fail(422, 'id must be 2–64 characters of a–z, 0–9 and hyphens, starting with a letter or digit');
   const kind = BENCH_KIND[meta.bench];
@@ -140,7 +142,7 @@ export async function publishItem(db, bucket, meta, files, { actor, now }) {
   const row = {
     id, bench: meta.bench, title, note, rating, kind,
     code_key: codeKey, prompt_key: promptKey, poster_key: posterKey,
-    status: 'published', position: top + 1, hero: 0,
+    status: 'published', position: position ?? top + 1, hero,
     cdn_hosts: JSON.stringify(bundle ? projectCdnHosts(bundle) : cdnHosts(text)),
     source_meta: JSON.stringify(meta.sourceMeta && typeof meta.sourceMeta === 'object' ? meta.sourceMeta : {}),
     created_at: now, updated_at: now,

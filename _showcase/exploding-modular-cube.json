@@ -2,7 +2,7 @@
  "id": "exploding-modular-cube",
  "bench": "prompt-gallery",
  "title": "Exploding Modular Cube",
- "note": "Devin CLI / swe-2-max",
+ "note": "SWE-2 · Devin",
  "rating": "9/10",
  "kind": "html",
  "prompt": "Build a single-page Three.js demo of a segmented cube that explodes outward on click and reassembles with easing. Add raycast hover highlighting, piece spin animation, and user controls for explosion strength and reset. Keep visuals clean with shadows and soft ambient fill. Output one self-contained HTML file with inline JavaScript.",

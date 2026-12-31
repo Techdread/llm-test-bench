@@ -22,10 +22,11 @@ export const DRAFT_KEY = 'holodeck-admin-draft';
 
 const APPS = [
   { name: 'Notebook Lab', url: 'notebook-lab/', accent: '#70a7ff', desc: 'Prompt-driven notebook: analyses, simulations and 3D scenes written as runnable cells.' },
-  { name: 'Game Forge', url: 'game-forge-v2/', accent: '#ffc86b', desc: 'Agentic multi-file game builder over 339 briefs, arcade classics to modern indies.' },
+  { name: 'Game Forge', url: 'game-forge-v2/', accent: '#ffc86b', desc: 'Agentic multi-file game builder over 415 briefs, arcade classics to modern indies.' },
   { name: 'VR Forge', url: 'vr-forge/', accent: '#70a7ff', desc: 'WebXR builder for Quest 3: 31 VR game and simulation briefs.' },
   { name: 'Understory Studio', url: 'understory-studio/', accent: '#76e0ad', desc: '1–3 pictures in, an editable 3D asset out at five levels of detail.' },
   { name: 'Code Morph Lab', url: 'code-morph-lab-v3/', accent: '#a886ff', desc: 'Write → run → observe → retry, in HTML/JS or Python (Pyodide).' },
+  { name: 'Model Insights', url: 'model-insights/', accent: '#76e0ad', desc: 'What months of testing showed: ratings, speed and reliability for more than 60 models.' },
   { name: 'Prompt Gallery', url: 'prompt-gallery/', accent: '#f17bb6', desc: 'One prompt, many models: generated browser apps side by side.' },
   { name: 'p5 Sketch Gallery', url: 'p5-sketch-gallery/', accent: '#f17bb6', desc: 'Creative-coding prompts answered as p5.js sketches.' },
   { name: 'SVG Generation Bench', url: 'svg-benchmark/', accent: '#ffc86b', desc: 'Vector illustrations written as SVG code, scored side by side.' },
@@ -107,6 +108,8 @@ const [items, loaded] = await Promise.all([loadItems(), loadPresentation()]);
 const { presentation, problems } = checkPresentation(loaded.body || {});
 if (problems.length) console.warn('[holodeck] presentation problems:', problems);
 const itemsById = new Map(items.map((it) => [it.id, it]));
+// A face or slide naming a piece that has since been replaced shows its successor.
+for (const it of items) for (const id of it.replaces || []) if (!itemsById.has(id)) itemsById.set(id, it);
 
 if (loaded.draft) {
   const flag = document.createElement('div');

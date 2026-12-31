@@ -3,6 +3,8 @@ import { useState, useEffect } from 'preact/hooks';
 import {
   listGames, listRuns, getProjectHandle, readValidation, updateMeta,
 } from '../services/runStore.js';
+import { RunStars } from '../../shared/forge/components/RunStars.js';
+import { ratingOf, ratingPatch } from '../../shared/services/rating.js';
 import { VrPreview } from './VrPreview.js';
 import { AGENTS } from '../services/agentBackend.js';
 import { evaluationAverage } from '../services/projectWorkbench.js';
@@ -65,8 +67,8 @@ export function RunsView({ domainAdapter, onIterate, focusGameSlug = null, onFoc
   };
 
   const rate = async (runId, rating) => {
-    await updateMeta(game, runId, { rating });
-    patchRun(runId, { rating });
+    await updateMeta(game, runId, ratingPatch(rating));
+    patchRun(runId, ratingPatch(rating));
   };
 
   const saveEvaluation = async value => {
@@ -194,7 +196,7 @@ export function RunsView({ domainAdapter, onIterate, focusGameSlug = null, onFoc
                 </div>
                 ${meta.parentRunId && html`<div class="gf-lineage"><i class="fas fa-code-branch"></i> ${meta.iterationKind || 'fork'} from ${meta.parentRunId}</div>`}
                 ${rubric != null && html`<div class="gf-rubric-average"><i class="fas fa-clipboard-check"></i> ${rubric.toFixed(1)}/5 rubric</div>`}
-                <${Stars} rating=${meta.rating || 0} onRate=${value => rate(run.runId, value)} />
+                <${RunStars} rating=${ratingOf(meta)} onRate=${value => rate(run.runId, value)} />
               </div>`;
           })}
         </div>
@@ -229,11 +231,4 @@ export function RunsView({ domainAdapter, onIterate, focusGameSlug = null, onFoc
           </div>
         </div>`}
     </div>`;
-}
-
-function Stars({ rating, onRate }) {
-  return html`<div class="gf-stars" onClick=${event => event.stopPropagation()}>
-    ${[1, 2, 3, 4, 5].map(value => html`
-      <i class=${`fa-star ${value <= rating ? 'fas on' : 'far'}`} onClick=${() => onRate(value)}></i>`)}
-  </div>`;
 }

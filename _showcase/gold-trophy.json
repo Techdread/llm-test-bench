@@ -2,7 +2,7 @@
  "id": "gold-trophy",
  "bench": "svg-benchmark",
  "title": "Gold Trophy",
- "note": "OpenRouter / MiniMax: MiniMax M2.5 (free)",
+ "note": "MiniMax M2.5 · cloud API",
  "rating": "9/10",
  "kind": "svg",
  "prompt": "Trophy: Large gold cup with \"1\" engraved.",

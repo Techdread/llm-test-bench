@@ -4,8 +4,8 @@
    "id": "mini-planet",
    "bench": "prompt-gallery",
    "title": "Mini Planet",
-   "note": "Antigravity CLI / Gemini 3.7 Flash (High)",
-   "rating": "5/5",
+   "note": "Gemini 3.7 Flash · Antigravity",
+   "rating": "10/10",
    "poster": "mini-planet.jpg",
    "ext": ".html"
   },
@@ -13,7 +13,7 @@
    "id": "fourier-drawing-machine",
    "bench": "p5-sketch-gallery",
    "title": "Fourier Drawing Machine",
-   "note": "Antigravity CLI / Gemini 3.7 Flash (High)",
+   "note": "Gemini 3.7 Flash · Antigravity",
    "rating": "",
    "poster": "fourier-drawing-machine.png",
    "ext": ".js"
@@ -22,7 +22,7 @@
    "id": "vr-headset",
    "bench": "svg-benchmark",
    "title": "VR Headset",
-   "note": "LM Studio AI-Max / Gemma 4 26b A4b",
+   "note": "Gemma 4 26B A4B · local GPU",
    "rating": "9/10",
    "poster": "",
    "ext": ".svg"
@@ -31,8 +31,8 @@
    "id": "ascii-roguelike",
    "bench": "prompt-gallery",
    "title": "Ascii Roguelike",
-   "note": "LM Studio 3090 / Qwen3.6 27b Mtp",
-   "rating": "5/5",
+   "note": "Qwen3.6 27B · local GPU",
+   "rating": "10/10",
    "poster": "ascii-roguelike.png",
    "ext": ".html"
   },
@@ -40,7 +40,7 @@
    "id": "barnes-hut-galaxy-forge",
    "bench": "p5-sketch-gallery",
    "title": "Barnes Hut Galaxy Forge",
-   "note": "Codex CLI / GPT-5.6-Sol",
+   "note": "GPT-5.6 Sol · Codex",
    "rating": "",
    "poster": "barnes-hut-galaxy-forge.png",
    "ext": ".js"
@@ -49,7 +49,7 @@
    "id": "rocket-ship",
    "bench": "svg-benchmark",
    "title": "Rocket Ship",
-   "note": "LM Studio AI-Max / Qwen3.6 35b A3b@Q8 0",
+   "note": "Qwen3.6 35B A3B · local GPU",
    "rating": "8/10",
    "poster": "",
    "ext": ".svg"
@@ -58,8 +58,8 @@
    "id": "canvas-asteroids",
    "bench": "prompt-gallery",
    "title": "Canvas Asteroids",
-   "note": "LM Studio 3090 / Gemma 4 31b It",
-   "rating": "5/5",
+   "note": "Gemma 4 31B · local GPU",
+   "rating": "10/10",
    "poster": "canvas-asteroids.jpg",
    "ext": ".html"
   },
@@ -67,7 +67,7 @@
    "id": "owl-eyes",
    "bench": "svg-benchmark",
    "title": "Owl Eyes",
-   "note": "OpenRouter / Qwen: Qwen3.6 Plus (free)",
+   "note": "Qwen3.6 Plus · cloud API",
    "rating": "10/10",
    "poster": "",
    "ext": ".svg"
@@ -76,7 +76,7 @@
    "id": "pelican-bike",
    "bench": "svg-benchmark",
    "title": "Pelican Riding a Bike",
-   "note": "Claude Code CLI",
+   "note": "Claude Code",
    "rating": "9/10",
    "poster": "",
    "ext": ".svg"
@@ -85,8 +85,8 @@
    "id": "fractal-tunnel",
    "bench": "prompt-gallery",
    "title": "Fractal Tunnel",
-   "note": "OpenRouter / OpenAI: GPT-5.6 Luna",
-   "rating": "5/5",
+   "note": "GPT-5.6 Luna · cloud API",
+   "rating": "10/10",
    "poster": "fractal-tunnel.jpg",
    "ext": ".html"
   },
@@ -94,7 +94,7 @@
    "id": "solar-house",
    "bench": "svg-benchmark",
    "title": "House with Solar Panels",
-   "note": "Codex · gpt-6-astra CLI",
+   "note": "GPT-6 Astra · Codex",
    "rating": "9/10",
    "poster": "",
    "ext": ".svg"
@@ -103,8 +103,8 @@
    "id": "lava-planet",
    "bench": "prompt-gallery",
    "title": "Lava Planet",
-   "note": "OpenRouter / Z.ai: GLM 5.2",
-   "rating": "5/5",
+   "note": "GLM-5.2 · cloud API",
+   "rating": "10/10",
    "poster": "lava-planet.jpg",
    "ext": ".html"
   },
@@ -112,7 +112,7 @@
    "id": "eiffel-tower",
    "bench": "svg-benchmark",
    "title": "Eiffel Tower",
-   "note": "OpenRouter / Qwen: Qwen3.6 Plus (free)",
+   "note": "Qwen3.6 Plus · cloud API",
    "rating": "9/10",
    "poster": "",
    "ext": ".svg"
@@ -121,8 +121,8 @@
    "id": "planet-simulator",
    "bench": "prompt-gallery",
    "title": "Planet Simulator",
-   "note": "OpenRouter / MiniMax: MiniMax M2.7",
-   "rating": "5/5",
+   "note": "MiniMax M2.7 · cloud API",
+   "rating": "10/10",
    "poster": "planet-simulator.jpg",
    "ext": ".html"
   },
@@ -130,7 +130,7 @@
    "id": "tree-frog",
    "bench": "svg-benchmark",
    "title": "Tree Frog",
-   "note": "LM Studio AI-Max / Qwen3.6 35b A3b",
+   "note": "Qwen3.6 35B A3B · local GPU",
    "rating": "9/10",
    "poster": "",
    "ext": ".svg"
@@ -140,7 +140,7 @@
    "bench": "prompt-gallery",
    "title": "Recursive Seasonal Tree",
    "note": "Codex",
-   "rating": "5/5",
+   "rating": "10/10",
    "poster": "recursive-seasonal-tree.jpg",
    "ext": ".html"
   },
@@ -148,7 +148,7 @@
    "id": "hedgehog",
    "bench": "svg-benchmark",
    "title": "Hedgehog",
-   "note": "Antigravity CLI / Gemini 3.7 Flash (High)",
+   "note": "Gemini 3.7 Flash · Antigravity",
    "rating": "9/10",
    "poster": "",
    "ext": ".svg"
@@ -157,8 +157,8 @@
    "id": "terrain-painter",
    "bench": "prompt-gallery",
    "title": "Terrain Painter",
-   "note": "Devin CLI / swe-2-max",
-   "rating": "5/5",
+   "note": "SWE-2 · Devin",
+   "rating": "10/10",
    "poster": "terrain-painter.jpg",
    "ext": ".html"
   },
@@ -166,7 +166,7 @@
    "id": "brain-lightbulb",
    "bench": "svg-benchmark",
    "title": "Brain Lightbulb",
-   "note": "LM Studio AI-Max / Qwen3.6 27b@Q4 K S",
+   "note": "Qwen3.6 27B · local GPU",
    "rating": "9/10",
    "poster": "",
    "ext": ".svg"
@@ -175,8 +175,8 @@
    "id": "tetris",
    "bench": "prompt-gallery",
    "title": "Tetris",
-   "note": "LM Studio AI-Max / Qwen3.6 27b@Q4 K S",
-   "rating": "5/5",
+   "note": "Qwen3.6 27B · local GPU",
+   "rating": "10/10",
    "poster": "tetris.jpg",
    "ext": ".html"
   },
@@ -184,7 +184,7 @@
    "id": "lighthouse",
    "bench": "svg-benchmark",
    "title": "Lighthouse",
-   "note": "OpenRouter / Qwen: Qwen3.6 Plus (free)",
+   "note": "Qwen3.6 Plus · cloud API",
    "rating": "9/10",
    "poster": "",
    "ext": ".svg"
@@ -193,8 +193,8 @@
    "id": "tower-defense",
    "bench": "prompt-gallery",
    "title": "Tower Defense",
-   "note": "Antigravity CLI Default",
-   "rating": "5/5",
+   "note": "Antigravity",
+   "rating": "10/10",
    "poster": "tower-defense.jpg",
    "ext": ".html"
   },
@@ -202,7 +202,7 @@
    "id": "gold-medal",
    "bench": "svg-benchmark",
    "title": "Gold Medal",
-   "note": "LM Studio AI-Max / Gemma 4 31b It",
+   "note": "Gemma 4 31B · local GPU",
    "rating": "9/10",
    "poster": "",
    "ext": ".svg"
@@ -211,7 +211,7 @@
    "id": "exploding-modular-cube",
    "bench": "prompt-gallery",
    "title": "Exploding Modular Cube",
-   "note": "Devin CLI / swe-2-max",
+   "note": "SWE-2 · Devin",
    "rating": "9/10",
    "poster": "exploding-modular-cube.jpg",
    "ext": ".html"
@@ -220,7 +220,7 @@
    "id": "origami-crane",
    "bench": "svg-benchmark",
    "title": "Origami Crane",
-   "note": "OpenRouter / Qwen: Qwen3.6 Plus Preview (free)",
+   "note": "Qwen3.6 Plus Preview · cloud API",
    "rating": "9/10",
    "poster": "",
    "ext": ".svg"
@@ -229,7 +229,7 @@
    "id": "neon-city-flythrough",
    "bench": "prompt-gallery",
    "title": "Neon City Flythrough",
-   "note": "Devin CLI / swe-2-max",
+   "note": "SWE-2 · Devin",
    "rating": "9/10",
    "poster": "neon-city-flythrough.jpg",
    "ext": ".html"
@@ -238,7 +238,7 @@
    "id": "red-panda",
    "bench": "svg-benchmark",
    "title": "Red Panda",
-   "note": "LM Studio AI-Max / Qwen3.6 35b A3b@Q8 0",
+   "note": "Qwen3.6 35B A3B · local GPU",
    "rating": "9/10",
    "poster": "",
    "ext": ".svg"
@@ -247,7 +247,7 @@
    "id": "blue-whale",
    "bench": "svg-benchmark",
    "title": "Blue Whale",
-   "note": "OpenRouter / Qwen: Qwen3.6 Plus Preview (free)",
+   "note": "Qwen3.6 Plus Preview · cloud API",
    "rating": "9/10",
    "poster": "",
    "ext": ".svg"
@@ -256,7 +256,7 @@
    "id": "gold-trophy",
    "bench": "svg-benchmark",
    "title": "Gold Trophy",
-   "note": "OpenRouter / MiniMax: MiniMax M2.5 (free)",
+   "note": "MiniMax M2.5 · cloud API",
    "rating": "9/10",
    "poster": "",
    "ext": ".svg"
@@ -265,8 +265,8 @@
    "id": "dune-2",
    "bench": "game-forge-v2",
    "title": "Dune II: The Battle for Arrakis",
-   "note": "claude-opus-5 · Claude Code",
-   "rating": "5/5",
+   "note": "Claude Opus 5 · Claude Code",
+   "rating": "10/10",
    "poster": "dune-2.jpg",
    "ext": ".json"
   },
@@ -274,8 +274,8 @@
    "id": "age-of-empires",
    "bench": "game-forge-v2",
    "title": "Age of Empires",
-   "note": "claude-opus-5-5 · Claude Code",
-   "rating": "5/5",
+   "note": "Claude Opus 5.5 · Claude Code",
+   "rating": "10/10",
    "poster": "age-of-empires.jpg",
    "ext": ".json"
   },
@@ -283,8 +283,8 @@
    "id": "uridium",
    "bench": "game-forge-v2",
    "title": "Uridium",
-   "note": "gemini-4-neon · Antigravity",
-   "rating": "5/5",
+   "note": "Gemini 4 Neon · Antigravity",
+   "rating": "10/10",
    "poster": "uridium.jpg",
    "ext": ".json"
   },
@@ -292,8 +292,8 @@
    "id": "lemmings",
    "bench": "game-forge-v2",
    "title": "Lemmings",
-   "note": "gemini-3.7-flash-high · Antigravity",
-   "rating": "5/5",
+   "note": "Gemini 3.7 Flash · Antigravity",
+   "rating": "10/10",
    "poster": "lemmings.jpg",
    "ext": ".json"
   },
@@ -301,8 +301,8 @@
    "id": "vampire-survivors-like",
    "bench": "game-forge-v2",
    "title": "Vampire Survivors-like",
-   "note": "claude-opus-5 · Claude Code",
-   "rating": "5/5",
+   "note": "Claude Opus 5 · Claude Code",
+   "rating": "10/10",
    "poster": "vampire-survivors-like.jpg",
    "ext": ".json"
   },
@@ -311,7 +311,7 @@
    "bench": "game-forge-v2",
    "title": "Space Marines: Extraction Protocol",
    "note": "Claude Code",
-   "rating": "5/5",
+   "rating": "10/10",
    "poster": "user-space-marines-extraction.jpg",
    "ext": ".json"
   },
@@ -320,7 +320,7 @@
    "bench": "game-forge-v2",
    "title": "Frogger",
    "note": "Claude Code",
-   "rating": "5/5",
+   "rating": "10/10",
    "poster": "frogger.jpg",
    "ext": ".json"
   },
@@ -328,8 +328,8 @@
    "id": "spy-hunter",
    "bench": "game-forge-v2",
    "title": "Spy Hunter",
-   "note": "gemini-4-neon · Antigravity",
-   "rating": "4/5",
+   "note": "Gemini 4 Neon · Antigravity",
+   "rating": "8/10",
    "poster": "spy-hunter.jpg",
    "ext": ".json"
   }

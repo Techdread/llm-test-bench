@@ -1,5 +1,6 @@
 /* HoloDeck (spec 356): Act I presentation + Act II Platonic vault. */
 :root {
+  color-scheme: dark;
   --bg: #080b12;
   --surface: rgba(16, 22, 36, 0.84);
   --border: rgba(255, 255, 255, 0.12);
@@ -194,6 +195,15 @@ body.sim-interactive .slide-stage, body.act-vault .slide-stage { opacity: 0; vis
 .app-tile-head { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; }
 .app-tile-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: var(--tile-accent, var(--accent)); box-shadow: 0 0 10px var(--tile-accent, var(--accent)); }
 .app-tile-desc { font-size: 12px; line-height: 1.4; color: var(--muted); }
+/* Notebook Lab leads, across the full width: twelve more fill every row at 4, 3 or 2 columns. */
+.app-tile:first-child { grid-column: 1 / -1; }
+/* A small screen gets the names only; with the descriptions the list is taller
+   than the screen, and centring it pushed the title out of reach. */
+@media (max-width: 680px), (max-height: 600px) {
+  .layout-app-grid { justify-content: safe center; overflow-y: auto; }
+  .app-tile { padding: 11px 12px; }
+  .app-tile-desc { display: none; }
+}
 
 /* ── Act II vault HUD ──────────────────────────────────────────────────── */
 .vault-hud { position: fixed; inset: 0; z-index: 10; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity 0.35s ease; }

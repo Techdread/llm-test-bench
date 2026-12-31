@@ -10,6 +10,8 @@
 //   prompt/<sha256>.md            its prompt
 //   posters/<sha256>.<jpg|png>    tile image (none for SVG: the file is the art)
 
+import { noteLabel } from './model-names.js';
+
 export const MEDIA_ROUTE = 'api/media/';
 
 /**
@@ -55,6 +57,17 @@ function parseJsonList(text) {
 
 const extOf = (key) => String(key || '').split('.').pop().toLowerCase();
 
+/**
+ * Every rating is shown out of 10. Pieces published before that kept the five
+ * stars they were given ("4/5"); the stored row stays as it is and reads as
+ * double here, the rule the apps use too (shared/services/rating.js).
+ */
+export function ratingLabel(rating) {
+  const [, got, max] = String(rating || '').match(/^(\d+)\/(\d+)$/) || [];
+  if (!(got > 0)) return '';
+  return max === '5' ? `${got * 2}/10` : `${got}/${max}`;
+}
+
 /** Public list entry: what showcase.js needs to draw a tile. */
 export function toTile(row, base = MEDIA_ROUTE) {
   const svg = row.kind === 'svg';
@@ -62,20 +75,33 @@ export function toTile(row, base = MEDIA_ROUTE) {
     id: row.id,
     bench: row.bench,
     title: row.title,
-    note: row.note || '',
-    rating: row.rating || '',
+    note: noteLabel(row.note),
+    rating: ratingLabel(row.rating),
     kind: row.kind,
     ext: row.kind === 'project' ? '.json' : `.${row.kind}`,
     hero: Boolean(row.hero),
     posterUrl: row.poster_key ? `${base}${row.poster_key}` : '',
     artUrl: svg ? `${base}${row.code_key}` : '',
     cdnHosts: parseJsonList(row.cdn_hosts),
+    added: String(row.created_at || '').slice(0, 10),
+    replaces: replacedIds(row.source_meta),
   };
+}
+
+// The hidden pieces this one took over from (site-update.js); nothing else of
+// source_meta is public.
+function replacedIds(text) {
+  try {
+    const ids = JSON.parse(text || '{}')?.replaces;
+    return Array.isArray(ids) ? ids.filter(isValidId) : [];
+  } catch {
+    return [];
+  }
 }
 
 export async function listPublished(db, base = MEDIA_ROUTE) {
   const { results } = await db
-    .prepare(`SELECT id, bench, title, note, rating, kind, code_key, poster_key, hero, cdn_hosts
+    .prepare(`SELECT id, bench, title, note, rating, kind, code_key, poster_key, hero, cdn_hosts, source_meta, created_at
               FROM items WHERE status = 'published' ORDER BY position, id`)
     .all();
   return (results || []).map(row => toTile(row, base));
@@ -100,8 +126,8 @@ export async function getPayload(db, bucket, id) {
     id: row.id,
     bench: row.bench,
     title: row.title,
-    note: row.note || '',
-    rating: row.rating || '',
+    note: noteLabel(row.note),
+    rating: ratingLabel(row.rating),
     kind: row.kind,
     prompt: promptObject ? (await promptObject.text()).trim() : '',
     code: await codeObject.text(),

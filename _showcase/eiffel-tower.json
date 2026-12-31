@@ -2,7 +2,7 @@
  "id": "eiffel-tower",
  "bench": "svg-benchmark",
  "title": "Eiffel Tower",
- "note": "OpenRouter / Qwen: Qwen3.6 Plus (free)",
+ "note": "Qwen3.6 Plus · cloud API",
  "rating": "9/10",
  "kind": "svg",
  "prompt": "Eiffel Tower: Detailed ironwork lattice, side view.",

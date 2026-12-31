@@ -19,8 +19,8 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="A grid of model-generated games, 3D scenes, sketches and SVG illustrations.">
   <meta name="twitter:card" content="summary_large_image">
-  <link rel="stylesheet" href="site.css?v=45ff6b1521">
-  <script src="plexus.js?v=af28b17aab" defer></script>
+  <link rel="stylesheet" href="site.css?v=7e85f7ef42">
+  <script src="plexus.js?v=cbde449220" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -31,10 +31,11 @@
     <nav aria-label="Main navigation">
       <a href="./#projects">Projects</a>
       <a href="showcase.html" aria-current="page">Showcase</a>
+      <a href="holodeck.html">HoloDeck</a>
       <a href="./#about">About</a>
-      <a href="settings.html">Settings</a>
-      <a href="privacy.html">Privacy</a>
-      <a href="https://github.com/Techdread/llm-test-bench" data-repository-link>GitHub</a>
+      <a class="nav-more" href="settings.html">Settings</a>
+      <a class="nav-more" href="privacy.html">Privacy</a>
+      <a class="nav-more" href="https://github.com/Techdread/llm-test-bench" data-repository-link>GitHub</a>
     </nav>
   </header>
 
@@ -42,7 +43,7 @@
     <section class="showcase-page-head">
       <p class="eyebrow">Real output, not mock-ups</p>
       <h1>Showcase</h1>
-      <p class="showcase-page-intro">The best generations from the benches and the forges, rated by the maintainer. Every piece was written by a model or a coding agent from a single prompt. Click a bench piece to open its prompt and full source in the bench that made it. Click a Game Forge or VR Forge build to play the whole multi-file project in your browser.</p>
+      <p class="showcase-page-intro">The best generations from the benches and the forges, rated by the maintainer. A model or a coding agent wrote every piece, most from a single prompt and some games over several rounds. Click a bench piece to open its prompt and full source in the bench that made it. Click a Game Forge or VR Forge build to play the whole multi-file project in your browser.</p>
     </section>
 
     <div class="showcase-toolbar">
@@ -50,12 +51,13 @@
       <label class="sort-select">Sort
         <select data-showcase-sort>
           <option value="curated">Curated</option>
+          <option value="newest">Newest</option>
           <option value="rating">Highest rated</option>
         </select>
       </label>
     </div>
 
-    <p class="showcase-count" data-showcase-count aria-live="polite"></p>
+    <p class="showcase-count"><span data-showcase-count aria-live="polite"></span><span data-showcase-updated hidden> &middot; updated <time></time></span></p>
     <div class="showcase-grid showcase-grid-full" data-showcase-grid>
       <p class="showcase-empty">Loading the showcase&hellip;</p>
     </div>
@@ -69,8 +71,9 @@
   <footer>
     <span>Peter Edwards · Projects MIT licensed</span>
     <span>Experimental software — review generated code before sharing it.</span>
+    <span class="footer-links"><a href="settings.html">Settings</a><a href="privacy.html">Privacy</a><a href="https://github.com/Techdread/llm-test-bench" data-repository-link>GitHub</a></span>
   </footer>
-  <script src="showcase.js?v=a8122ff596"></script>
+  <script src="showcase.js?v=23f18e44db"></script>
   <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "087e962bcbbc4be0bc1ba8bf21be0bde"}'></script>
 </body>
 </html>

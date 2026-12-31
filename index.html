@@ -32,8 +32,8 @@
     }
   }
   </script>
-  <link rel="stylesheet" href="site.css?v=45ff6b1521">
-  <script src="plexus.js?v=af28b17aab" defer></script>
+  <link rel="stylesheet" href="site.css?v=7e85f7ef42">
+  <script src="plexus.js?v=cbde449220" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -46,9 +46,9 @@
       <a href="showcase.html">Showcase</a>
       <a href="holodeck.html">HoloDeck</a>
       <a href="#about">About</a>
-      <a href="settings.html">Settings</a>
-      <a href="privacy.html">Privacy</a>
-      <a href="https://github.com/Techdread/llm-test-bench" data-repository-link>GitHub</a>
+      <a class="nav-more" href="settings.html">Settings</a>
+      <a class="nav-more" href="privacy.html">Privacy</a>
+      <a class="nav-more" href="https://github.com/Techdread/llm-test-bench" data-repository-link>GitHub</a>
     </nav>
   </header>
 
@@ -57,16 +57,16 @@
       <div class="hero-copy-col">
         <p class="eyebrow">Portfolio &middot; AI tooling &amp; browser apps</p>
         <h1><span class="l">I build tools that</span><span class="l">put language models</span><span class="l l3">to real work.</span></h1>
+        <p class="hero-role">I&rsquo;m a software engineer with 20+ years in commercial software, <a href="#about">looking for a new role</a> working with AI tools.</p>
         <p class="hero-copy">A notebook where a model writes the code while you steer, agentic builders that write whole games and VR worlds, a studio that turns photos into rigged 3D assets, and benches that measure what models actually produce. Every project here is live &mdash; open one and try it with your own model.</p>
         <div class="hero-actions">
           <a class="button primary" href="notebook-lab/">Open Notebook Lab</a>
           <a class="button" href="#projects">Explore the projects</a>
-          <a class="button" href="#about">About me</a>
-          <a class="text-link" href="settings.html">Connect a model <span aria-hidden="true">&rarr;</span></a>
+          <a class="button" href="#about">Get in touch</a>
         </div>
         <div class="trust-row" aria-label="Project notes">
           <span>Runs entirely in the browser</span>
-          <span>Bring your own local or hosted model</span>
+          <span><a href="settings.html">Bring your own local or hosted model</a></span>
           <span>Open source, no account</span>
         </div>
       </div>
@@ -80,12 +80,15 @@
         </div>
         <p class="showcase-intro">Generations from the benches and the forges &mdash; each tile opens its prompt and code, or plays the build, in the app that made it.</p>
         <div class="showcase-grid" data-showcase-grid data-hero data-limit="6"></div>
-        <a class="showcase-more" href="showcase.html">See the full showcase <span aria-hidden="true">&rarr;</span></a>
+        <div class="showcase-foot">
+          <a class="showcase-more" href="showcase.html">See the full showcase <span aria-hidden="true">&rarr;</span></a>
+          <span class="showcase-updated" data-showcase-updated hidden>Updated <time></time></span>
+        </div>
       </div>
     </section>
 
     <section class="facts" aria-label="At a glance">
-      <div><strong>12</strong><span>live projects on this site</span></div>
+      <div><strong>13</strong><span>live projects on this site</span></div>
       <div><strong>240+</strong><span>apps in the private workbench they come from</span></div>
       <div><strong>0</strong><span>build steps &mdash; native ES modules, no bundler</span></div>
       <div><strong>0</strong><span>third-party CDN requests &mdash; every library is vendored</span></div>
@@ -110,7 +113,7 @@
             <div class="card-body">
             <div class="card-kicker"><span class="dot"></span> AI-built notebooks</div>
             <h4>Notebook Lab</h4>
-            <p>Describe what you want and a model writes the cell: an analysis in Python, a live chart, a 3D scene, a game. Every cell, whether JavaScript, Python, C, Lua, Clojure, SQL, HTML or live controls, shares one set of variables, so drag a slider and everything that reads it follows. Ask for a change and the model edits the cell; if one fails, it reads the error and fixes it. 84 notebooks to start from, including a 3D solar system, an arcade game and a living ecosystem, each built from a few prompts.</p>
+            <p>Describe what you want and a model writes the cell: an analysis in Python, a live chart, a 3D scene, a game. Every cell, whether JavaScript, Python, C, Lua, Clojure, SQL, HTML or live controls, shares one set of variables, so drag a slider and everything that reads it follows. Ask for a change and the model edits the cell; if one fails, it reads the error and fixes it. <span class="more">84 notebooks to start from, including a 3D solar system, an arcade game and a living ecosystem, each built from a few prompts.</span></p>
             <ul class="skills">
               <li>Prompt-built cells that see your data</li>
               <li>Python &amp; NumPy via WebAssembly</li>
@@ -119,7 +122,7 @@
             <div class="card-links">
               <a class="card-link" href="notebook-lab/">Open Notebook Lab <span aria-hidden="true">&rarr;</span></a>
               <a class="card-link secondary" href="notebook-lab/?tutorial=tutorial-ai-3-solar-system.json">The solar system</a>
-              <a class="card-link secondary" href="work-notebook-lab.html">How it&rsquo;s built</a>
+              <a class="card-link built" href="work-notebook-lab.html">How it&rsquo;s built</a>
             </div>
             </div>
             <img class="card-shot" src="notebook-lab-card-ai3.webp" width="1440" height="900" loading="lazy" alt="Notebook Lab running its 3D solar system tutorial: a controls cell with Follow set to Saturn, and below it a three.js scene, written by an AI model from a prompt, flying alongside Saturn and its rings.">
@@ -134,9 +137,10 @@
         </div>
         <div class="project-grid featured">
           <article class="project-card accent-amber">
+            <a class="card-pic" href="game-forge-v2/" tabindex="-1" aria-hidden="true"><img src="cards/game-forge.webp" width="1200" height="675" loading="lazy" decoding="async" alt=""></a>
             <div class="card-kicker"><span class="dot"></span> Agentic game builder</div>
             <h4>Game Forge</h4>
-            <p>The model builds a complete, multi-file game through an agentic file-writing loop, against a curated library of 415 briefs from 1980 arcade classics to modern indies. Every run is kept, rated and comparable side by side.</p>
+            <p>The model builds a complete, multi-file game through an agentic file-writing loop, against a curated library of 415 briefs from 1980 arcade classics to modern indies. <span class="more">Every run is kept, rated and comparable side by side.</span></p>
             <ul class="skills">
               <li>Tool-calling loop with hard budgets</li>
               <li>Loop &amp; stall detection</li>
@@ -144,14 +148,15 @@
             </ul>
             <div class="card-links">
               <a class="card-link" href="game-forge-v2/">Open Game Forge <span aria-hidden="true">&rarr;</span></a>
-              <a class="card-link secondary" href="work-game-forge.html">How it&rsquo;s built</a>
+              <a class="card-link built" href="work-game-forge.html">How it&rsquo;s built</a>
             </div>
           </article>
 
           <article class="project-card accent-blue">
+            <a class="card-pic" href="vr-forge/" tabindex="-1" aria-hidden="true"><img src="cards/vr-forge.webp" width="1200" height="675" loading="lazy" decoding="async" alt=""></a>
             <div class="card-kicker"><span class="dot"></span> WebXR &middot; Meta Quest 3</div>
             <h4>VR Forge</h4>
-            <p>Builds complete WebXR projects for the Quest 3, then runs each one in an emulated immersive session and measures it: did it actually enter VR and render two eyes? It turns &ldquo;works in VR&rdquo; from a claim into a measurement.</p>
+            <p>Builds complete WebXR projects for the Quest 3, then runs each one in an emulated immersive session and measures it: did it actually enter VR and render two eyes? <span class="more">It turns &ldquo;works in VR&rdquo; from a claim into a measurement.</span></p>
             <ul class="skills">
               <li>WebXR emulation for verification</li>
               <li>Three.js + Rapier physics</li>
@@ -159,14 +164,15 @@
             </ul>
             <div class="card-links">
               <a class="card-link" href="vr-forge/">Open VR Forge <span aria-hidden="true">&rarr;</span></a>
-              <a class="card-link secondary" href="work-vr-forge.html">How it&rsquo;s built</a>
+              <a class="card-link built" href="work-vr-forge.html">How it&rsquo;s built</a>
             </div>
           </article>
 
           <article class="project-card accent-green">
+            <a class="card-pic" href="understory-studio/" tabindex="-1" aria-hidden="true"><img src="cards/understory-studio.webp" width="1200" height="675" loading="lazy" decoding="async" alt=""></a>
             <div class="card-kicker"><span class="dot"></span> Image &rarr; 3D asset</div>
             <h4>Understory Studio</h4>
-            <p>One to three reference pictures in; an editable 3D asset out at five levels of detail, with procedural materials and &mdash; for characters &mdash; a working skeleton and 87 animations. The model reviews renders of what it built beside your reference, then corrects it.</p>
+            <p>One to three reference pictures in; an editable 3D asset out at five levels of detail, with procedural materials and &mdash; for characters &mdash; a working skeleton and 87 animations. <span class="more">The model reviews renders of what it built beside your reference, then corrects it.</span></p>
             <ul class="skills">
               <li>Vision-model self-review loop</li>
               <li>Declarative design &rarr; geometry</li>
@@ -174,14 +180,15 @@
             </ul>
             <div class="card-links">
               <a class="card-link" href="understory-studio/">Open Understory Studio <span aria-hidden="true">&rarr;</span></a>
-              <a class="card-link secondary" href="work-understory.html">How it&rsquo;s built</a>
+              <a class="card-link built" href="work-understory.html">How it&rsquo;s built</a>
             </div>
           </article>
 
           <article class="project-card accent-purple">
+            <a class="card-pic" href="code-morph-lab-v3/" tabindex="-1" aria-hidden="true"><img src="cards/code-morph-lab.webp" width="1200" height="675" loading="lazy" decoding="async" alt=""></a>
             <div class="card-kicker"><span class="dot"></span> Iterative code generation</div>
             <h4>Code Morph Lab</h4>
-            <p>Describe what you want and watch a model write, run and self-correct code over several iterations, in HTML or in Python via Pyodide. Generations from the Prompt Gallery and SVG bench can be sent here to be morphed.</p>
+            <p>Describe what you want and watch a model write, run and self-correct code over several iterations, in HTML or in Python via Pyodide. <span class="more">Generations from the Prompt Gallery and SVG bench can be sent here to be morphed.</span></p>
             <ul class="skills">
               <li>Edit &rarr; run &rarr; observe &rarr; retry</li>
               <li>Streaming tool-call timeline</li>
@@ -189,7 +196,7 @@
             </ul>
             <div class="card-links">
               <a class="card-link" href="code-morph-lab-v3/">Open Code Morph Lab <span aria-hidden="true">&rarr;</span></a>
-              <a class="card-link secondary" href="work-code-morph.html">How it&rsquo;s built</a>
+              <a class="card-link built" href="work-code-morph.html">How it&rsquo;s built</a>
             </div>
           </article>
         </div>
@@ -202,27 +209,31 @@
         </div>
         <div class="project-grid four">
           <article class="project-card accent-green">
+            <a class="card-pic" href="model-insights/" tabindex="-1" aria-hidden="true"><img src="cards/model-insights.webp" width="1200" height="675" loading="lazy" decoding="async" alt=""></a>
             <div class="card-kicker"><span class="dot"></span> Results</div>
             <h4>Model Insights</h4>
-            <p>What months of running these benches showed: thousands of my own results across more than 60 models, with charts of ratings, speed, output size and reliability over time. Play the published pieces side by side.</p>
+            <p>What months of running these benches showed: thousands of my own results across more than 60 models, with charts of ratings, speed, output size and reliability over time. <span class="more">Play the published pieces side by side.</span></p>
             <a class="card-link" href="model-insights/">Open Model Insights <span aria-hidden="true">&rarr;</span></a>
           </article>
           <article class="project-card accent-purple">
+            <a class="card-pic" href="prompt-gallery/" tabindex="-1" aria-hidden="true"><img src="cards/prompt-gallery.webp" width="1200" height="675" loading="lazy" decoding="async" alt=""></a>
             <div class="card-kicker"><span class="dot"></span> HTML + JavaScript</div>
             <h4>Prompt Gallery</h4>
-            <p>Run one prompt through different models, preview each generated page in a sandbox, compare variants, refine failures and record a walkthrough. 140 starter prompts.</p>
+            <p>Run one prompt through different models, preview each generated page in a sandbox, compare variants, refine failures and record a walkthrough. <span class="more">140 starter prompts.</span></p>
             <a class="card-link" href="prompt-gallery/">Open Prompt Gallery <span aria-hidden="true">&rarr;</span></a>
           </article>
           <article class="project-card accent-blue">
+            <a class="card-pic" href="p5-sketch-gallery/" tabindex="-1" aria-hidden="true"><img src="cards/p5-sketch-gallery.webp" width="1200" height="675" loading="lazy" decoding="async" alt=""></a>
             <div class="card-kicker"><span class="dot"></span> Creative coding</div>
             <h4>p5 Sketch Gallery</h4>
-            <p>Generate instance-mode p5.js sketches, tune parameters and seeds, follow a sketch&rsquo;s lineage, compare runs and capture video. 24 starter prompts.</p>
+            <p>Generate instance-mode p5.js sketches, tune parameters and seeds, follow a sketch&rsquo;s lineage, compare runs and capture video. <span class="more">24 starter prompts.</span></p>
             <a class="card-link" href="p5-sketch-gallery/">Open p5 Sketch Gallery <span aria-hidden="true">&rarr;</span></a>
           </article>
           <article class="project-card accent-pink">
+            <a class="card-pic" href="svg-benchmark/" tabindex="-1" aria-hidden="true"><img src="cards/svg-benchmark.webp" width="1200" height="675" loading="lazy" decoding="async" alt=""></a>
             <div class="card-kicker"><span class="dot"></span> Vector evaluation</div>
             <h4>SVG Generation Bench</h4>
-            <p>Generate SVG submissions, compare them with reference images, inspect structure, score pixel similarity and batch-run a model over the whole catalogue. 126 starter prompts, half of them animated.</p>
+            <p>Generate SVG submissions, compare them with reference images, inspect structure, score pixel similarity and batch-run a model over the whole catalogue. <span class="more">126 starter prompts, half of them animated.</span></p>
             <a class="card-link" href="svg-benchmark/">Open SVG bench <span aria-hidden="true">&rarr;</span></a>
           </article>
         </div>
@@ -235,24 +246,28 @@
         </div>
         <div class="project-grid four">
           <article class="project-card accent-green">
+            <a class="card-pic" href="c-machine-lab/" tabindex="-1" aria-hidden="true"><img src="cards/c-machine-lab.webp" width="1200" height="675" loading="lazy" decoding="async" alt=""></a>
             <div class="card-kicker"><span class="dot"></span> Systems</div>
             <h4>C Machine Lab</h4>
-            <p>Compile a subset of C to a teaching machine and step through it: source, assembly, registers, ALU flags, stack frames, heap and raw memory side by side. Traps double frees and use-after-free.</p>
+            <p>Compile a subset of C to a teaching machine and step through it: source, assembly, registers, ALU flags, stack frames, heap and raw memory side by side. <span class="more">Traps double frees and use-after-free.</span></p>
             <a class="card-link" href="c-machine-lab/">Open C Machine Lab <span aria-hidden="true">&rarr;</span></a>
           </article>
           <article class="project-card accent-amber">
+            <a class="card-pic" href="algorithm-visualizer/" tabindex="-1" aria-hidden="true"><img src="cards/algorithm-visualizer.webp" width="1200" height="675" loading="lazy" decoding="async" alt=""></a>
             <div class="card-kicker"><span class="dot"></span> Algorithms</div>
             <h4>Algorithm Visualizer</h4>
             <p>Instruments a JavaScript or Python algorithm, records every variable change and replays it as an animated array, graph, tree or grid you can scrub forwards and back.</p>
             <a class="card-link" href="algorithm-visualizer/">Open Algorithm Visualizer <span aria-hidden="true">&rarr;</span></a>
           </article>
           <article class="project-card accent-blue">
+            <a class="card-pic" href="sql-playground/" tabindex="-1" aria-hidden="true"><img src="cards/sql-playground.webp" width="1200" height="675" loading="lazy" decoding="async" alt=""></a>
             <div class="card-kicker"><span class="dot"></span> Databases</div>
             <h4>SQL Playground</h4>
             <p>SQLite compiled to WebAssembly, with a schema viewer, ER diagram, query plans and an assistant that writes SQL against your actual schema.</p>
             <a class="card-link" href="sql-playground/">Open SQL Playground <span aria-hidden="true">&rarr;</span></a>
           </article>
           <article class="project-card accent-pink">
+            <a class="card-pic" href="ast-explorer-refactor-lab/" tabindex="-1" aria-hidden="true"><img src="cards/ast-explorer.webp" width="1200" height="675" loading="lazy" decoding="async" alt=""></a>
             <div class="card-kicker"><span class="dot"></span> Compilers</div>
             <h4>AST Explorer &amp; Refactor Lab</h4>
             <p>Parse JavaScript, TypeScript or Python, walk the syntax tree linked to the source, and apply model-driven refactors as a diff you review before accepting.</p>
@@ -317,8 +332,8 @@
         <h2 id="about-title">Peter Edwards</h2>
       </div>
       <div class="about-body">
-        <p>I am a software engineer with 20+ years of experience developing commercial software. My background is in C++, Java, C#, JavaScript, Fortran and VB6. More recently, I have been exploring how to use AI agents throughout the software development cycle and have built this site using Claude Code and Codex. I am currently looking for a new role in software development that will allow me to expand my software skills particularly working with AI   tools. If that sounds like a good fit for your team, I'd be happy to talk.</p>
-        <p>I&rsquo;m currently looking for my next role. If you&rsquo;re hiring for AI application engineering, developer tooling or creative technology, I&rsquo;d like to hear from you.</p>
+        <p>I am a software engineer with 20+ years of experience developing commercial software. My background is in C++, Java, C#, JavaScript, Fortran and VB6. More recently, I have been exploring how to use AI agents throughout the software development cycle and have built this site using Claude Code and Codex.</p>
+        <p>I am currently looking for a new role in software development that will allow me to expand my software skills, particularly working with AI tools. If you&rsquo;re hiring for AI application engineering, developer tooling or creative technology, I&rsquo;d like to hear from you.</p>
         <div class="contact-links">
           <a class="button primary" href="mailto:Techdread@gmail.com">Email me</a>
           <a class="button" href="https://www.linkedin.com/in/peter-edwards-57081483/" rel="me noopener">LinkedIn</a>
@@ -336,8 +351,9 @@
   <footer>
     <span>Peter Edwards &middot; Projects MIT licensed</span>
     <span>Experimental software &mdash; review generated code before sharing it.</span>
+    <span class="footer-links"><a href="settings.html">Settings</a><a href="privacy.html">Privacy</a><a href="https://github.com/Techdread/llm-test-bench" data-repository-link>GitHub</a></span>
   </footer>
-  <script src="showcase.js?v=a8122ff596"></script>
+  <script src="showcase.js?v=23f18e44db"></script>
   <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "087e962bcbbc4be0bc1ba8bf21be0bde"}'></script>
 </body>
 </html>

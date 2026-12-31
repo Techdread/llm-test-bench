@@ -44,7 +44,7 @@ export function ReviewPanel({
       <div class="us-section">
         <h3>Versions</h3>
         <label class="us-field">
-          <select value=${String(selectedVersion)} disabled=${busy || !versions.length}
+          <select aria-label="Version" value=${String(selectedVersion)} disabled=${busy || !versions.length}
                   onChange=${e => onSelectVersion(Number(e.target.value))}>
             ${versions.length === 0
               ? html`<option value="-1">No versions yet</option>`
@@ -74,7 +74,7 @@ export function ReviewPanel({
               <i class=${`fas ${animation.playing ? 'fa-pause' : 'fa-play'}`}></i>
               ${animation.playing ? 'Pause' : 'Play'}
             </button>
-            <select class="us-btn us-btn-sm" value=${String(animation.speed)}
+            <select class="us-btn us-btn-sm" aria-label="Playback speed" value=${String(animation.speed)}
                     onChange=${e => onSpeed(Number(e.target.value))}>
               <option value="0.5">0.5×</option><option value="1">1×</option>
               <option value="1.5">1.5×</option><option value="2">2×</option>

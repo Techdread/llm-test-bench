@@ -17,7 +17,7 @@ export function Toolbar({
         <a class="btn-icon hub-link" href="../" title="Back to Hub">
           <i class="fa-solid fa-grip"></i>
         </a>
-        <span class="app-title"><i class="fa-solid fa-diagram-project"></i> AST Explorer &amp; Refactor Lab</span>
+        <span class="app-title"><i class="fa-solid fa-diagram-project"></i> AST Explorer & Refactor Lab</span>
         <div class="toolbar-divider"></div>
         <div class="openrouter-group">
           <button

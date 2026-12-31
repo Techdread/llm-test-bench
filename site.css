@@ -1,3 +1,14 @@
+/* Inter, served from this site. Two weights cover everything here: browsers use
+   700 for every weight above 500. */
+@font-face {
+  font-family: Inter; font-style: normal; font-weight: 400; font-display: swap;
+  src: url("shared/lib/@fontsource/inter/5.3.0/files/inter-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: Inter; font-style: normal; font-weight: 700; font-display: swap;
+  src: url("shared/lib/@fontsource/inter/5.3.0/files/inter-latin-700-normal.woff2") format("woff2");
+}
+
 :root {
   color-scheme: dark;
   --bg: #080b12;
@@ -109,17 +120,22 @@ nav a:hover { color: var(--text); }
   grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
   gap: 68px;
   align-items: center;
-  padding: 88px 0 84px;
+  padding: 66px 0 62px;
 }
 .hero-copy-col { min-width: 0; }
 .eyebrow { margin: 0 0 12px; color: #8eb7ff; font-size: 0.76rem; font-weight: 750; letter-spacing: 0.14em; text-transform: uppercase; }
 h1, h2, h3, p { margin-top: 0; }
 /* The three sentences are written as a triad, so set them as one. The old
    0.96 line-height collided at large sizes and got worse in a fallback face. */
-h1 { margin-bottom: 24px; font-size: clamp(2.5rem, 4.1vw, 3.95rem); line-height: 1.02; letter-spacing: -0.042em; }
+h1 { margin-bottom: 24px; font-size: clamp(2.5rem, 4.1vw, 3.8rem); line-height: 1.02; letter-spacing: -0.042em; }
 h1 .l { display: block; }
 h1 .l3 { color: var(--muted); }
-.hero-copy { max-width: 46ch; color: var(--muted); font-size: clamp(1.08rem, 2vw, 1.35rem); line-height: 1.65; }
+/* A first screen with nothing beside the text (the 404 page). */
+.hero.single { grid-template-columns: 1fr; gap: 0; }
+.hero-role { max-width: 34ch; margin-bottom: 14px; font-size: clamp(1.12rem, 1.7vw, 1.3rem); line-height: 1.5; }
+.hero-role a { text-decoration-color: var(--green); text-decoration-thickness: 2px; text-underline-offset: 5px; }
+.hero-role a:hover { color: var(--green); }
+.hero-copy { max-width: 54ch; margin-bottom: 0; color: var(--muted); font-size: 1.04rem; line-height: 1.65; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 34px; }
 .button {
   display: inline-flex;
@@ -150,8 +166,10 @@ h1 .l3 { color: var(--muted); }
 .text-link:hover { color: var(--text); border-bottom-color: var(--line-strong); }
 .trust-row { display: flex; flex-wrap: wrap; gap: 10px 24px; margin-top: 34px; color: #c4cada; font-size: 0.84rem; }
 .trust-row span::before { content: "✓"; margin-right: 7px; color: #76e0ad; }
+.trust-row a { text-underline-offset: 3px; text-decoration-color: var(--line-strong); }
+.trust-row a:hover { color: var(--text); }
 
-.tools-section { padding: 62px 0 70px; border-top: 1px solid var(--line); }
+.tools-section { padding: 54px 0 64px; border-top: 1px solid var(--line); }
 .section-heading { display: grid; grid-template-columns: 1fr minmax(260px, 480px); gap: 30px; align-items: end; margin-bottom: 32px; }
 h2 { margin-bottom: 0; font-size: clamp(2rem, 5vw, 3.4rem); letter-spacing: -0.045em; }
 .section-heading > p, .workflow p { margin-bottom: 4px; color: var(--muted); line-height: 1.65; }
@@ -180,7 +198,7 @@ h2 { margin-bottom: 0; font-size: clamp(2rem, 5vw, 3.4rem); letter-spacing: -0.0
 .card-link { position: absolute; left: 28px; bottom: 28px; z-index: 1; font-weight: 750; text-decoration: none; }
 .card-link:hover { text-decoration: underline; text-underline-offset: 4px; }
 
-.workflow { display: grid; grid-template-columns: .9fr 1.1fr; gap: 80px; padding: 85px 0; border-top: 1px solid var(--line); }
+.workflow { display: grid; grid-template-columns: .9fr 1.1fr; gap: 80px; padding: 66px 0; border-top: 1px solid var(--line); }
 .workflow h2 { margin-bottom: 22px; }
 .workflow ol { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; counter-reset: workflow; }
 .workflow li { display: grid; grid-template-columns: 40px 1fr; gap: 3px 15px; padding: 19px; border: 1px solid var(--line); border-radius: 14px; background: rgba(255,255,255,.025); counter-increment: workflow; }
@@ -190,6 +208,8 @@ h2 { margin-bottom: 0; font-size: clamp(2rem, 5vw, 3.4rem); letter-spacing: -0.0
 .browser-note strong { color: var(--text); }
 
 footer { display: flex; justify-content: space-between; gap: 20px; padding: 28px 0 40px; border-top: 1px solid var(--line); color: var(--muted); font-size: .83rem; }
+.footer-links { display: flex; flex: none; flex-wrap: wrap; gap: 4px 20px; }
+.footer-links a:hover { color: var(--text); }
 .legal-page { max-width: 800px; padding: 70px 0 100px; }
 .legal-page h1 { font-size: clamp(2.7rem, 6vw, 4.8rem); }
 .legal-page h2 { margin: 42px 0 12px; font-size: 1.5rem; }
@@ -261,10 +281,10 @@ footer { display: flex; justify-content: space-between; gap: 20px; padding: 28px
 /* ── Portfolio: facts, project groups, engineering, about ───────────────── */
 .facts {
   display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px;
-  margin-bottom: 70px; border: 1px solid var(--line); border-radius: 18px; overflow: hidden;
+  margin-bottom: 58px; border: 1px solid var(--line); border-radius: 18px; overflow: hidden;
   background: var(--line);
 }
-.facts > div { display: grid; gap: 6px; padding: 22px 24px; background: var(--bg); }
+.facts > div { display: grid; align-content: start; gap: 6px; padding: 22px 24px; background: var(--bg); }
 .facts strong { font-size: clamp(1.8rem, 3.4vw, 2.5rem); letter-spacing: -.04em; line-height: 1; }
 .facts span { color: var(--muted); font-size: .86rem; line-height: 1.45; }
 
@@ -288,9 +308,16 @@ footer { display: flex; justify-content: space-between; gap: 20px; padding: 28px
   content: ""; position: absolute; inset: auto -80px -100px auto; width: 240px; height: 240px;
   border-radius: 50%; background: var(--accent); filter: blur(38px); opacity: .22; pointer-events: none;
 }
+/* The picture runs edge to edge across the top of the card. It repeats the
+   card's own link for the mouse only, so keyboard and screen reader users meet
+   each project once. */
+.card-pic { position: relative; z-index: 1; display: block; margin: -26px -26px 22px; overflow: hidden; border-bottom: 1px solid var(--line); }
+.card-pic img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; opacity: .88; transition: opacity .2s ease, transform .4s ease; }
+.project-card:hover .card-pic img { opacity: 1; transform: scale(1.02); }
 .project-card .card-kicker { color: var(--accent); }
 .project-card h4 { position: relative; z-index: 1; margin: 18px 0 12px; font-size: 1.45rem; letter-spacing: -.03em; }
 .featured .project-card h4 { font-size: 1.8rem; }
+.featured .card-pic img { aspect-ratio: 2 / 1; }
 .project-card p { position: relative; z-index: 1; margin-bottom: 18px; color: var(--muted); line-height: 1.62; }
 .project-card .skills { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 7px; margin: 0 0 22px; padding: 0; list-style: none; }
 .project-card .skills li { padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; background: rgba(0,0,0,.18); color: #cdd3df; font-size: .78rem; }
@@ -299,6 +326,13 @@ footer { display: flex; justify-content: space-between; gap: 20px; padding: 28px
 .project-card .card-links .card-link { margin-top: 0; }
 .project-card .card-link.secondary { color: var(--muted); font-weight: 650; }
 .project-card .card-link.secondary:hover { color: var(--text); }
+/* "How it's built" opens the write-up. A small button in the card's own colour,
+   so it reads as a second way in and not as a footnote to the first. */
+.project-card .card-link.built {
+  padding: 7px 14px; border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 13%, transparent); font-size: .92rem;
+}
+.project-card .card-link.built:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 24%, transparent); text-decoration: none; }
 .project-card:hover { border-color: var(--line-strong); }
 .accent-blue { --accent: var(--blue); }
 .accent-purple { --accent: var(--purple); }
@@ -306,14 +340,14 @@ footer { display: flex; justify-content: space-between; gap: 20px; padding: 28px
 .accent-green { --accent: var(--green); }
 .accent-amber { --accent: var(--amber); }
 
-.engineering { padding: 70px 0 80px; border-top: 1px solid var(--line); }
+.engineering { padding: 60px 0 64px; border-top: 1px solid var(--line); }
 .eng-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
 .eng-item { padding: 22px; border: 1px solid var(--line); border-radius: 16px; background: rgba(255,255,255,.025); }
 .eng-item h3 { margin-bottom: 10px; font-size: 1.05rem; }
 .eng-item p { margin: 0; color: var(--muted); font-size: .92rem; line-height: 1.6; }
 .eng-item code { padding: 1px 5px; border: 1px solid var(--line); border-radius: 5px; color: #d7e4ff; background: rgba(255,255,255,.04); font-size: .85em; }
 
-.about { display: grid; grid-template-columns: .9fr 1.1fr; gap: 80px; padding: 85px 0; border-top: 1px solid var(--line); }
+.about { display: grid; grid-template-columns: .9fr 1.1fr; gap: 80px; padding: 66px 0; border-top: 1px solid var(--line); }
 .about-body p { color: var(--muted); font-size: 1.05rem; line-height: 1.7; }
 .contact-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
 .contact-links:not(:has(a:not([hidden]))) { display: none; }
@@ -328,7 +362,7 @@ footer { display: flex; justify-content: space-between; gap: 20px; padding: 28px
   .facts { grid-template-columns: repeat(2, 1fr); }
   .group-heading, .about { grid-template-columns: 1fr; gap: 12px; }
   .about { gap: 24px; }
-  .project-grid.featured, .eng-grid { grid-template-columns: 1fr; }
+  .eng-grid { grid-template-columns: 1fr; }
   .tool-card { min-height: 360px; }
   .tool-card p { min-height: auto; }
   .section-heading, .workflow, .folder-explainer { grid-template-columns: 1fr; gap: 28px; }
@@ -338,18 +372,19 @@ footer { display: flex; justify-content: space-between; gap: 20px; padding: 28px
 
 @media (max-width: 600px) {
   .site-header, main, footer { width: min(100% - 24px, 1180px); }
-  /* Drop the nav onto its own row rather than hiding links: on a phone the
-     header is the only route to Settings, Examples, and Privacy. */
+  /* The nav gets its own row of the four main links. Settings, Privacy and
+     GitHub are in every page's footer. */
   .site-header { min-height: 0; padding: 14px 0; }
   nav { flex: 1 0 100%; gap: 0 18px; }
+  .nav-more { display: none; }
   nav a { font-size: 0.86rem; }
   /* Touch targets: at least 24px tall (WCAG 2.5.8), most a comfortable 32+. */
   nav a, footer a { display: inline-flex; align-items: center; min-height: 32px; }
-  .card-link, .text-link, .showcase-more { display: inline-flex; align-items: center; min-height: 32px; }
+  .card-link, .text-link, .showcase-more { display: inline-flex; align-items: center; gap: .3em; min-height: 32px; }
   .hero { padding: 78px 0 62px; }
   h1 { font-size: clamp(2.8rem, 16vw, 4.4rem); }
   .tools-section { padding-top: 45px; }
-  .project-grid, .project-grid.four { grid-template-columns: 1fr; }
+  .project-grid, .project-grid.four, .project-grid.featured { grid-template-columns: 1fr; }
   .facts { margin-bottom: 50px; }
   .facts > div { padding: 18px; }
   footer { flex-direction: column; }
@@ -367,7 +402,7 @@ footer { display: flex; justify-content: space-between; gap: 20px; padding: 28px
   background: linear-gradient(145deg, rgba(255, 255, 255, .055), rgba(255, 255, 255, .018));
 }
 .showcase[hidden] { display: none; }
-.showcase-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.showcase-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; white-space: nowrap; }
 .showcase-label {
   font-family: var(--mono, ui-monospace, monospace); font-size: .7rem; font-weight: 700;
   letter-spacing: .1em; text-transform: uppercase; color: #8eb7ff;
@@ -411,6 +446,11 @@ footer { display: flex; justify-content: space-between; gap: 20px; padding: 28px
   font-size: .8rem; font-weight: 650;
 }
 .showcase-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.showcase-new {
+  align-self: center; padding: 1px 7px; border-radius: 999px;
+  background: color-mix(in srgb, var(--blue) 24%, transparent); color: #a9ccff;
+  font-size: .62rem; font-weight: 700; letter-spacing: .03em;
+}
 .showcase-go { color: var(--muted); transition: color .18s ease, transform .18s ease; }
 .showcase-tile:hover .showcase-go { color: var(--text); transform: translateX(2px); }
 .showcase-sub {
@@ -421,6 +461,7 @@ footer { display: flex; justify-content: space-between; gap: 20px; padding: 28px
 
 @media (max-width: 940px) {
   .hero { grid-template-columns: 1fr; gap: 44px; padding: 56px 0; }
+  .hero h1 { font-size: clamp(2.5rem, 7.4vw, 4rem); }
 }
 @media (max-width: 430px) {
   .showcase-grid { grid-template-columns: 1fr; }
@@ -431,6 +472,8 @@ footer { display: flex; justify-content: space-between; gap: 20px; padding: 28px
   color: var(--muted); font-size: .86rem; font-weight: 650; text-decoration: none;
 }
 .showcase-more:hover { color: var(--text); }
+.showcase-foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 14px; }
+.showcase-updated { color: var(--muted); font-size: .8rem; }
 nav a[aria-current="page"] { color: var(--text); }
 
 /* ── Full showcase page ─────────────────────────────────────────────────── */
@@ -462,6 +505,7 @@ nav a[aria-current="page"] { color: var(--text); }
 .showcase-tile.is-target { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(112,167,255,.25); }
 @media (prefers-reduced-motion: reduce) {
   .showcase-tile { animation: none; }
+  .project-card:hover .card-pic img { transform: none; }
 }
 
 /* ── Write-up pages (work-*.html): how a project was built ─────────────── */
@@ -478,7 +522,10 @@ nav a[aria-current="page"] { color: var(--text); }
 .case-facts strong { display: block; color: var(--text); font-size: 1.35rem; margin-bottom: 2px; }
 .case-figure { margin: 40px 0 0; }
 .case-figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 14px; }
-.case-figure figcaption { margin-top: 10px; color: var(--muted); font-size: .84rem; }
+.case-figure figcaption { margin-top: 10px; color: var(--muted); font-size: .84rem; line-height: 1.5; }
+/* Two or three pictures side by side, each with a short label under it. */
+.case-shots { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
+.case-shots span { display: block; margin-top: 8px; font-size: .84rem; font-weight: 700; }
 .pipeline { counter-reset: step; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 18px 0 0; padding: 0; list-style: none; }
 .pipeline li { counter-increment: step; position: relative; padding: 14px 16px 16px; border: 1px solid var(--line); border-top: 3px solid var(--accent, var(--blue)); border-radius: 12px; background: var(--surface); font-size: .86rem; line-height: 1.5; }
 .pipeline li::before { content: counter(step, decimal-leading-zero); display: block; margin-bottom: 6px; color: var(--accent, var(--blue)); font-size: .72rem; font-weight: 800; letter-spacing: .12em; }
@@ -491,6 +538,18 @@ nav a[aria-current="page"] { color: var(--text); }
 .case-lessons strong { color: var(--text); }
 .case-page .showcase { margin-top: 18px; }
 .case-next { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+/* Every write-up ends with a way to get in touch. */
+.case-contact {
+  position: relative; overflow: hidden; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px 32px;
+  margin-top: 56px; padding: 26px; border: 1px solid var(--line); border-radius: 20px;
+  background: linear-gradient(145deg, rgba(255,255,255,.055), rgba(255,255,255,.018));
+}
+.case-contact::after {
+  content: ""; position: absolute; inset: auto -80px -100px auto; width: 240px; height: 240px;
+  border-radius: 50%; background: var(--accent, var(--blue)); filter: blur(38px); opacity: .22; pointer-events: none;
+}
+.case-contact p { position: relative; z-index: 1; flex: 1 1 320px; max-width: 54ch; margin: 0; color: #cdd3df; }
+.case-contact .button { position: relative; z-index: 1; }
 @media (max-width: 760px) {
   .case-facts { grid-template-columns: 1fr 1fr; }
   .case-grid { grid-template-columns: 1fr; }
@@ -499,7 +558,7 @@ nav a[aria-current="page"] { color: var(--text); }
 /* Last so it wins over the tile rules above. Tile labels were sized for a
    two-column grid; on a phone each tile has the full width. */
 @media (max-width: 600px) {
-  .showcase-label, .showcase-badge, .showcase-chip, .showcase-score, .showcase-sub { font-size: .75rem; }
+  .showcase-label, .showcase-badge, .showcase-chip, .showcase-score, .showcase-new, .showcase-sub { font-size: .75rem; }
 }
 
 @media (max-width: 600px) {
@@ -512,4 +571,68 @@ nav a[aria-current="page"] { color: var(--text); }
    once the featured grid itself drops to one column. */
 @media (max-width: 880px) {
   .project-grid.featured > .wide { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ── Home page on a phone ───────────────────────────────────────────────────
+   Everything is here, in about half the length: the hero tiles two across, and
+   each project as a row (picture, name, first sentence, links). */
+@media (max-width: 600px) {
+  /* The longest line of the headline is 9.4em wide, so 9.7vw keeps each of the
+     three lines whole. */
+  .hero h1 { margin-bottom: 18px; font-size: clamp(1.9rem, 9.7vw, 3.4rem); }
+  .hero { gap: 34px; padding: 36px 0 40px; }
+  .hero-actions { margin-top: 26px; }
+  .hero-actions .button { flex: 1 1 auto; }
+  .trust-row { margin-top: 24px; }
+  .trust-row a { display: inline-block; margin: -5px 0; padding: 5px 0; } /* a 24px+ tap target */
+  .hero .showcase { padding: 16px; }
+  .hero .showcase-head { margin-bottom: 6px; }
+  .hero .showcase-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .hero .showcase-chip, .hero .showcase-go { display: none; }
+  /* Two across leaves no room beside the title: the tag takes the chip's corner. */
+  .hero .showcase-tile { position: relative; }
+  .hero .showcase-new {
+    position: absolute; top: 7px; left: 7px; padding: 3px 8px;
+    background: color-mix(in srgb, var(--blue) 34%, rgba(6, 8, 14, .72)); backdrop-filter: blur(6px);
+  }
+  .hero .showcase-meta { padding: 8px 10px 2px; }
+  .hero .showcase-sub { padding: 0 10px 9px; }
+
+  .facts { margin-bottom: 40px; }
+  .tools-section, .engineering, .workflow, .about { padding: 42px 0; }
+  .section-heading { gap: 14px; margin-bottom: 26px; }
+  .project-group + .project-group { margin-top: 40px; }
+  .project-grid { gap: 12px; }
+
+  .project-card {
+    display: grid; grid-template-columns: 106px minmax(0, 1fr); column-gap: 12px;
+    padding: 14px 14px 10px; border-radius: 16px;
+  }
+  .card-pic { grid-row: 1 / span 2; margin: 0; border: 1px solid var(--line); border-radius: 10px; }
+  .card-pic img, .featured .card-pic img { aspect-ratio: 3 / 2; opacity: 1; }
+  .project-card .card-kicker { font-size: .75rem; letter-spacing: .03em; }
+  .card-pic + .card-kicker { align-self: end; }
+  .project-card h4, .featured .project-card h4 { align-self: start; margin: 3px 0 0; font-size: 1.25rem; line-height: 1.15; }
+  .project-card p { grid-column: 1 / -1; margin: 12px 0 6px; font-size: .96rem; line-height: 1.55; }
+  .project-card .skills, .project-card .more { display: none; }
+  .project-card .card-links, .project-card > .card-link { grid-column: 1 / -1; }
+  .project-card .card-links { gap: 6px 10px; }
+  .project-card .card-link.built { padding: 6px 9px; }
+  /* Notebook Lab leads with its picture at full width. */
+  .project-card.wide { gap: 14px; }
+  .project-card.wide .card-shot { order: -1; }
+  .project-card.wide h4 { font-size: 1.6rem; }
+
+  .eng-grid { gap: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: rgba(255,255,255,.025); }
+  .eng-item { padding: 15px 17px; border: 0; border-radius: 0; background: none; }
+  .eng-item + .eng-item { border-top: 1px solid var(--line); }
+  .eng-item h3 { margin-bottom: 4px; }
+  .browser-note { margin-bottom: 40px; }
+}
+
+/* ── Write-up pages on a phone ─────────────────────────────────────────── */
+@media (max-width: 600px) {
+  .case-shots { grid-auto-flow: row; gap: 18px; }
+  .case-contact { padding: 20px; border-radius: 16px; }
+  .case-contact .button { flex: 1 1 100%; }
 }

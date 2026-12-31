@@ -16,6 +16,7 @@ import { normalizeDraftResult } from '../services/promptDrafting.js';
 import { normalizeBudgets } from '../services/budgets.js';
 import { TIME_LIMITS_WHEN_ON } from '../../shared/forge/services/budgets.js';
 import { TurnLimitInput } from '../../shared/forge/components/TurnLimitInput.js';
+import { RunStars } from '../../shared/forge/components/RunStars.js';
 
 const PANES = [
   { id: 'desktop', label: 'Desktop', icon: 'fa-display', title: "The project's non-XR fallback path, live as files land" },
@@ -236,9 +237,7 @@ export function BuildView({
           ${projectHandle && !running && html`
             <div class="gf-rate-row">
               <span>Rate this build:</span>
-              <div class="gf-stars">
-                ${[1, 2, 3, 4, 5].map(n => html`<i class=${`fa-star ${n <= (rating || 0) ? 'fas on' : 'far'}`} onClick=${() => onRate(n)}></i>`)}
-              </div>
+              <${RunStars} rating=${rating || 0} onRate=${onRate} />
             </div>`}
         </div>
       </div>

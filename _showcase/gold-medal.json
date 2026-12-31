@@ -2,7 +2,7 @@
  "id": "gold-medal",
  "bench": "svg-benchmark",
  "title": "Gold Medal",
- "note": "LM Studio AI-Max / Gemma 4 31b It",
+ "note": "Gemma 4 31B · local GPU",
  "rating": "9/10",
  "kind": "svg",
  "prompt": "Medal: Gold coin hanging from a red/blue ribbon.",

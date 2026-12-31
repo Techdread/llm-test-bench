@@ -2,7 +2,7 @@
  "id": "solar-house",
  "bench": "svg-benchmark",
  "title": "House with Solar Panels",
- "note": "Codex · gpt-6-astra CLI",
+ "note": "GPT-6 Astra · Codex",
  "rating": "9/10",
  "kind": "svg",
  "prompt": "Draw a picture of a House with solar panels and the sun circling around Animated",

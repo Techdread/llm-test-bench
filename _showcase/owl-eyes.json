@@ -2,7 +2,7 @@
  "id": "owl-eyes",
  "bench": "svg-benchmark",
  "title": "Owl Eyes",
- "note": "OpenRouter / Qwen: Qwen3.6 Plus (free)",
+ "note": "Qwen3.6 Plus · cloud API",
  "rating": "10/10",
  "kind": "svg",
  "prompt": "Owl Eyes: Extreme close-up, nocturnal gold and black aesthetic.",

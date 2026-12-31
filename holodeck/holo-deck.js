@@ -33,7 +33,7 @@ export const LAYOUT_TYPES = [
   { id: 'feature-spotlight', label: 'Feature + Holo Code' },
   { id: 'code-to-sim',       label: 'Code \u2192 Live Playable Sim' },
   { id: 'code-morph',        label: 'Iterative Code Morph' },
-  { id: 'app-grid',          label: '12-App Launcher Grid' },
+  { id: 'app-grid',          label: 'App Launcher Grid' },
 ];
 
 export const DECK_THEMES = {
@@ -432,7 +432,7 @@ export class HoloDeckEngine {
       this.anims['mesh-forge'] = g;
     })();
 
-    // 6. 'constellation': Grand celestial astrolabe rings framing the 12-app finale
+    // 6. 'constellation': Grand celestial astrolabe rings framing the app-grid finale
     (() => {
       const g = new THREE.Group();
       const rings = [3.6, 5.1, 6.6].map((rad, idx) => {

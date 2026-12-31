@@ -2,7 +2,7 @@
  "id": "neon-city-flythrough",
  "bench": "prompt-gallery",
  "title": "Neon City Flythrough",
- "note": "Devin CLI / swe-2-max",
+ "note": "SWE-2 · Devin",
  "rating": "9/10",
  "kind": "html",
  "prompt": "Create a single-page Three.js scene of a synthwave neon city made from procedural box buildings. Include animated camera flythrough, emissive windows, atmospheric fog, and a starfield background. Add keyboard controls (WASD + mouse look), and expose fly speed, fog density, and building density in a small on-screen control panel. Output one self-contained HTML file with inline JavaScript.",

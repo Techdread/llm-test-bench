@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-30T17:29:56.247Z",
+  "generatedAt": "2026-12-31T14:11:48.817Z",
   "root": "shared/lib",
   "notes": [
     "Minimal vendored runtime set for the LLM Test Bench public distribution."
@@ -274,6 +274,14 @@
         "sources": [
           "https://cdn.jsdelivr.net/npm/@xterm/addon-web-links@0.12.0/lib/addon-web-links.mjs",
           "https://cdn.jsdelivr.net/npm/@xterm/addon-web-links@0.12.0/LICENSE"
+        ]
+      }
+    },
+    "@fontsource/inter": {
+      "5.3.0": {
+        "path": "@fontsource/inter/5.3.0",
+        "sources": [
+          "npm:@fontsource/inter@5.3.0"
         ]
       }
     },

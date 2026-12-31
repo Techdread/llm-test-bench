@@ -28,6 +28,7 @@
 
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const was = { width, height };
     width = window.innerWidth;
     height = window.innerHeight;
     canvas.width = Math.round(width * dpr);
@@ -35,12 +36,18 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const count = Math.min(MAX_POINTS, Math.floor((width * height) / AREA_PER_POINT));
-    // Keep existing points on resize (mobile URL bars resize constantly);
-    // only top up or trim, and pull strays back inside.
+    // Keep existing points on resize; only top up or trim. A new width (a
+    // turned phone, a narrower window) spreads them over the new shape. A
+    // phone's address bar changes only the height, constantly: then just the
+    // strays move, so the picture does not jump.
     points = points.slice(0, count);
     for (const p of points) {
-      p.x = Math.min(p.x, width);
-      p.y = Math.min(p.y, height);
+      if (width !== was.width) {
+        p.x *= width / was.width;
+        p.y *= height / was.height;
+      } else if (p.y > height) {
+        p.y = Math.random() * height;
+      }
     }
     while (points.length < count) {
       points.push({

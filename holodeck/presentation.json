@@ -8,7 +8,7 @@
       "duration": 10,
       "eyebrow": "neuroviz.uk · HoloDeck",
       "title": "Tools that put language models to real work.",
-      "body": "Twelve browser apps for testing what models can build, followed by Act II: the best things they built, on five Platonic solids. Click a face to play one.",
+      "body": "Thirteen browser apps for testing what models can build, followed by Act II: the best things they built, on five Platonic solids. Click a face to play one.",
       "bullets": [
         "Runs in your browser, with no account",
         "Bring your own model: OpenRouter, LM Studio or another local server",
@@ -63,7 +63,7 @@
       "title": "Game Forge & VR Forge",
       "body": "Give a model tools and a budget, and it writes a complete multi-file game or a WebXR world. The forge then runs the result and checks it.",
       "bullets": [
-        "Game Forge: 339 briefs, from 1980 arcade classics to modern indies",
+        "Game Forge: 415 briefs, from 1980 arcade classics to modern indies",
         "VR Forge: 31 VR game and simulation briefs for Quest 3",
         "Next: a whole game written by an agent, playable here"
       ],
@@ -150,7 +150,7 @@
       "animation": "constellation",
       "theme": "neuroviz",
       "duration": 16,
-      "eyebrow": "All 12 apps · next: Act II",
+      "eyebrow": "All 13 apps · next: Act II",
       "title": "Explore neuroviz.uk",
       "body": "Every app runs in your browser. Continue into Act II to spin the five solids and play what the models built.",
       "bullets": [],

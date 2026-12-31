@@ -10,10 +10,13 @@
 //     <span data-showcase-count></span>       "N hand-picked"
 //     <div data-showcase-grid data-hero data-limit="6">
 //                                             tiles; data-hero shows only items
-//                                             flagged `hero` (the first N when
-//                                             none are), data-limit caps them,
+//                                             flagged `hero` (all of them when
+//                                             none are), spread over titles and
+//                                             apps; data-limit caps them,
 //                                             data-bench="<app>" shows one app only
 //     <div data-showcase-filters>             optional bench filter chips
+//     <span data-showcase-updated hidden>Updated <time></time></span>
+//                                             the day the newest piece went up
 //
 // Every item keeps a stable `id` (also the tile's DOM id), so showcase.html#<id>
 // is a shareable permalink — and future per-item voting can key on the same id.
@@ -35,23 +38,58 @@ const ratingScore = (rating) => {
   return got > 0 && max > 0 ? got / max : -1;
 };
 
+// `added` is the day a piece went up ("2026-12-31"). A piece is new for two weeks.
+const DAY = 86_400_000;
+const daysUp = (it) => (Date.now() - Date.parse(it.added)) / DAY;
+const isNew = (it) => daysUp(it) < 14;
+const newestFirst = (a, b) => String(b.added || '').localeCompare(String(a.added || ''));
+
 function tile(it, i) {
   const bench = BENCH[it.bench] || { cls: 'pg', label: it.bench };
   const href = `${it.bench}/#/showcase/${encodeURIComponent(it.id)}`;
   const src = it.posterUrl || it.artUrl;
   return `
     <a class="showcase-tile ${bench.cls}" id="${esc(it.id)}" href="${esc(href)}" style="--d:${Math.min(i, 12) * 50}ms"
-       aria-label="${esc(`${it.title} — ${bench.label}, ${it.note || 'unknown model'}`)}">
+       aria-label="${esc(`${it.title} — ${bench.label}, ${it.note || 'unknown model'}${isNew(it) ? ', new' : ''}`)}">
       <span class="showcase-art"><img alt="" loading="lazy" decoding="async" src="${esc(src)}">
         <span class="showcase-chip">${esc(bench.label)}</span>
         ${it.rating ? `<span class="showcase-score" title="Maintainer rating">${esc(it.rating)}</span>` : ''}
       </span>
       <span class="showcase-meta">
         <span class="showcase-title">${esc(it.title)}</span>
+        ${isNew(it) ? '<span class="showcase-new">New</span>' : ''}
         <span class="showcase-go" aria-hidden="true">&rarr;</span>
       </span>
       <span class="showcase-sub">${esc(it.note || '')}</span>
     </a>`;
+}
+
+// A short row shows more of the range when it is not the same prompt or the same
+// app over and over: each title once, no more than a third of the tiles from any
+// one app, in the order given. What that leaves out only fills empty places.
+function spread(list, limit) {
+  if (list.length <= limit) return list;
+  const perApp = Math.ceil(limit / 3);
+  const titles = new Set();
+  const apps = {};
+  const picked = [];
+  const rest = [];
+  for (const it of list) {
+    if (titles.has(it.title) || (apps[it.bench] || 0) >= perApp) { rest.push(it); continue; }
+    titles.add(it.title);
+    apps[it.bench] = (apps[it.bench] || 0) + 1;
+    picked.push(it);
+  }
+  const unseen = rest.filter((it) => !titles.has(it.title) && titles.add(it.title));
+  return [...picked, ...unseen, ...rest.filter((it) => !unseen.includes(it))].slice(0, limit);
+}
+
+// The home page's row: the two newest pieces lead for as long as they are new,
+// then the maintainer's own picks.
+function landingRow(pool) {
+  const picks = pool.some((it) => it.hero) ? pool.filter((it) => it.hero) : pool;
+  const fresh = pool.filter(isNew).sort(newestFirst).slice(0, 2);
+  return [...fresh, ...picks.filter((it) => !fresh.includes(it))];
 }
 
 async function fetchList(url) {
@@ -102,12 +140,25 @@ function renderFilters(host, items, apply) {
 async function render() {
   const panels = document.querySelectorAll('[data-showcase-panel]');
   if (!panels.length) return;
+  let moved = false;
+  for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) {
+    window.addEventListener(type, () => { moved = true; }, { once: true, passive: true });
+  }
   const items = await loadItems();
   if (!items.length) {
     for (const empty of document.querySelectorAll('.showcase-empty')) {
       empty.textContent = 'This build carries no showcase examples.';
     }
     return;
+  }
+
+  // Nothing new for two months: better no date than an old one.
+  const newest = items.slice().sort(newestFirst)[0];
+  for (const line of daysUp(newest) < 60 ? document.querySelectorAll('[data-showcase-updated]') : []) {
+    const time = line.querySelector('time');
+    time.dateTime = newest.added;
+    time.textContent = new Date(newest.added).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+    line.hidden = false;
   }
 
   for (const panel of panels) {
@@ -124,9 +175,10 @@ async function render() {
 
     const draw = () => {
       const pool = bench === 'all' ? items.slice() : items.filter((it) => it.bench === bench);
-      let list = heroOnly && pool.some((it) => it.hero) ? pool.filter((it) => it.hero) : pool;
+      let list = heroOnly ? landingRow(pool) : pool;
       if (sortSelect?.value === 'rating') list.sort((a, b) => ratingScore(b.rating) - ratingScore(a.rating));
-      list = list.slice(0, limit);
+      if (sortSelect?.value === 'newest') list.sort(newestFirst);
+      list = heroOnly ? spread(list, limit) : list.slice(0, limit);
       grid.innerHTML = list.map(tile).join('');
       for (const count of panel.querySelectorAll('[data-showcase-count]')) {
         count.textContent = list.length < pool.length
@@ -142,16 +194,24 @@ async function render() {
     panel.hidden = false;
   }
 
-  // Permalink: showcase.html#<id> scrolls to and highlights that tile.
+  // Permalink: showcase.html#<id> scrolls to and highlights that tile, or the
+  // one that has since taken its place.
   let target = null;
   try {
-    if (location.hash.length > 1) target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    const id = decodeURIComponent(location.hash.slice(1));
+    if (id) target = document.getElementById(id) || document.getElementById(items.find((it) => it.replaces?.includes(id))?.id);
   } catch { /* malformed escape in the hash: no permalink */ }
   if (target?.classList.contains('showcase-tile')) {
     target.classList.add('is-target');
     // Instant, after layout: the page's smooth scroll-behavior gets cancelled
     // while the freshly inserted grid is still settling.
     requestAnimationFrame(() => target.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  } else if (target && !moved && performance.getEntriesByType('navigation')[0]?.type === 'navigate') {
+    // Opened at a section from another page (/#about). The browser set off for
+    // it before the tiles above it existed, so it would stop short: aim again,
+    // unless the visitor has moved. Not 'instant': a jump during the page's
+    // smooth scroll lands a few pixels off. Back and reload restore their own place.
+    target.scrollIntoView();
   }
 }
 

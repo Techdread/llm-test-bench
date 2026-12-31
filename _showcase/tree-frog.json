@@ -2,7 +2,7 @@
  "id": "tree-frog",
  "bench": "svg-benchmark",
  "title": "Tree Frog",
- "note": "LM Studio AI-Max / Qwen3.6 35b A3b",
+ "note": "Qwen3.6 35B A3B · local GPU",
  "rating": "9/10",
  "kind": "svg",
  "prompt": "Frog: A bright green tree frog sitting on a perfectly circular lily pad.",
